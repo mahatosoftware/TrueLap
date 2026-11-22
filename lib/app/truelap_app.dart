@@ -135,6 +135,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   late MultiCameraSyncEngine _cameraSyncEngine;
   late List<RankedAthlete> _currentRankings;
   late final FirebaseAuthService _authService;
+  bool _autoAdjudicateOnOpen = true;
 
   @override
   void initState() {
@@ -303,6 +304,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           race: _currentRace,
           heat: _currentHeat,
           cameraSyncEngine: _cameraSyncEngine,
+          autoAdjudicateOnOpen: _autoAdjudicateOnOpen,
           onAdjudicationSubmitted: (evidence) {
             Navigator.of(context).pop();
             ScaffoldMessenger.of(context).showSnackBar(
@@ -575,18 +577,36 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: ElevatedButton.icon(
-                          key: const Key('home_btn_photo_finish'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF334155),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                          ),
-                          icon: const Icon(Icons.camera, size: 18),
-                          label: const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text('PHOTO-FINISH', maxLines: 1),
-                          ),
-                          onPressed: _openPhotoFinish,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ElevatedButton.icon(
+                              key: const Key('home_btn_photo_finish'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF334155),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                              ),
+                              icon: const Icon(Icons.camera, size: 18),
+                              label: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('PHOTO-FINISH', maxLines: 1),
+                              ),
+                              onPressed: _openPhotoFinish,
+                            ),
+                            const SizedBox(height: 4),
+                            InkWell(
+                              key: const Key('btn_dashboard_toggle_adjudication_mode'),
+                              onTap: () => setState(() => _autoAdjudicateOnOpen = !_autoAdjudicateOnOpen),
+                              child: Text(
+                                _autoAdjudicateOnOpen ? 'Mode: Auto AI (Tap to toggle)' : 'Mode: Manual (Tap to toggle)',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: _autoAdjudicateOnOpen ? TrueLapColors.emeraldVerified : TrueLapColors.textMuted,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],

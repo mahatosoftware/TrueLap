@@ -22,6 +22,7 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
   final MultiCameraSyncEngine cameraSyncEngine;
   final Function(EvidencePackage evidencePackage) onAdjudicationSubmitted;
   final LiveCameraService? liveCameraService;
+  final bool autoAdjudicateOnOpen;
 
   const FinishLineWorkspaceScreen({
     super.key,
@@ -31,6 +32,7 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
     required this.cameraSyncEngine,
     required this.onAdjudicationSubmitted,
     this.liveCameraService,
+    this.autoAdjudicateOnOpen = false,
   });
 
   @override
@@ -109,10 +111,30 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
     _liveCameraService = widget.liveCameraService ?? LiveCameraService();
     _liveCameraService.addListener(_onCameraUpdated);
     _liveCameraService.initialize();
+
+    if (widget.autoAdjudicateOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _runAITorsoAutoAdjudication();
+      });
+    }
   }
 
   void _onCameraUpdated() {
     if (mounted) setState(() {});
+  }
+
+  void _setAdjudicationMode(bool isAuto) {
+    if (isAuto) {
+      _runAITorsoAutoAdjudication();
+    } else {
+      setState(() {
+        _isAutoDetected = false;
+        _autoCrossingMarks.clear();
+        _torsoPolygons.clear();
+        _activeTracks.clear();
+        _autoAdjudicationStatus = 'Manual Mode: Ready for AI Torso or IR Gate Detection';
+      });
+    }
   }
 
   @override
@@ -360,6 +382,42 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
           maxLines: 1,
         ),
         actions: [
+          // Adjudication Mode Badge / Toggle (Automatic vs Manual)
+          InkWell(
+            key: const Key('btn_toggle_auto_mode'),
+            onTap: () => _setAdjudicationMode(!_isAutoDetected),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: _isAutoDetected ? TrueLapColors.emeraldVerified.withValues(alpha: 0.2) : Colors.white12,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _isAutoDetected ? TrueLapColors.emeraldVerified : Colors.white24,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _isAutoDetected ? Icons.auto_awesome : Icons.pan_tool_alt,
+                    color: _isAutoDetected ? TrueLapColors.emeraldVerified : Colors.white70,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    _isAutoDetected ? 'MODE: AUTO' : 'MODE: MANUAL',
+                    style: TextStyle(
+                      color: _isAutoDetected ? TrueLapColors.emeraldVerified : Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           // Camera Mode Switcher (Live Camera vs Scrubber Playback)
           IconButton(
             key: const Key('btn_toggle_camera_mode'),
@@ -906,6 +964,47 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  // Adjudication Mode Selector (Manual vs Automatic)
+                                  Container(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black45,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: Colors.white24),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        InkWell(
+                                          key: const Key('btn_mode_manual'),
+                                          onTap: () => _setAdjudicationMode(false),
+                                          borderRadius: BorderRadius.circular(4),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: !_isAutoDetected ? const Color(0xFF475569) : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: const Text('Manual', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
+                                          ),
+                                        ),
+                                        InkWell(
+                                          key: const Key('btn_mode_auto'),
+                                          onTap: () => _setAdjudicationMode(true),
+                                          borderRadius: BorderRadius.circular(4),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: _isAutoDetected ? TrueLapColors.emeraldVerified : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: const Text('Automatic', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
                                   Icon(
                                     _isAutoDetected ? Icons.auto_awesome : Icons.smart_toy_outlined,
                                     size: 13,

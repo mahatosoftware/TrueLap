@@ -209,8 +209,9 @@ void main() {
     expect(find.byKey(const Key('btn_accept_all_auto')), findsOneWidget);
 
     // 2. Trigger AI Torso Auto-Detection
+    await tester.ensureVisible(find.byKey(const Key('btn_auto_adjudicate_ai')));
     await tester.tap(find.byKey(const Key('btn_auto_adjudicate_ai')));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // Verify AI detected status with OpenCV + ONNX YOLOX + ByteTrack + MediaPipe stack and close finish flags
     expect(find.textContaining('OpenCV • ONNX YOLOX • ByteTrack • MediaPipe'), findsOneWidget);
@@ -387,5 +388,80 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('LIVE CAMERA:'), findsOneWidget);
+  });
+
+  testWidgets('FinishLineWorkspaceScreen opens directly in Automatic Mode when autoAdjudicateOnOpen is true', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_1',
+      orgId: 'org_1',
+      name: 'Inter-School Championship 2026',
+      venue: 'Main Track',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Aryan Sharma',
+          bibNumber: '101',
+          teamName: 'Green House',
+        ),
+      ],
+    );
+
+    final syncEngine = MultiCameraSyncEngine();
+
+    // Pump widget with autoAdjudicateOnOpen: true
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          cameraSyncEngine: syncEngine,
+          autoAdjudicateOnOpen: true,
+          onAdjudicationSubmitted: (_) {},
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Should open directly in Automatic mode with AI detection active
+    expect(find.textContaining('MODE: AUTO'), findsOneWidget);
+    expect(find.textContaining('OpenCV • ONNX YOLOX • ByteTrack • MediaPipe'), findsOneWidget);
+
+    // Toggle back to Manual mode via AppBar badge
+    await tester.tap(find.byKey(const Key('btn_toggle_auto_mode')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('MODE: MANUAL'), findsOneWidget);
+    expect(find.textContaining('Manual Mode: Ready'), findsOneWidget);
+
+    // Toggle back to Automatic mode via toolbar segment button
+    await tester.tap(find.byKey(const Key('btn_mode_auto')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('MODE: AUTO'), findsOneWidget);
   });
 }
