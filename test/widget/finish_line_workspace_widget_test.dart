@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/features/camera_evidence/camera_recording_service.dart';
+import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
+import 'package:truelap/features/photo_finish/evidence_package.dart';
+import 'package:truelap/features/photo_finish/finish_line_workspace_screen.dart';
+
+void main() {
+  testWidgets('FinishLineWorkspaceScreen interactive landscape adjudication workspace', (tester) async {
+    // 1280x800 Landscape Tablet Viewport
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_1',
+      orgId: 'org_1',
+      name: 'Inter-School Championship 2026',
+      venue: 'Main Track',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Aryan Sharma',
+          bibNumber: '101',
+          teamName: 'Green House',
+        ),
+        Lane(
+          laneNumber: 4,
+          participantId: 'p_2',
+          participantName: 'Dev Patel',
+          bibNumber: '102',
+          teamName: 'Blue House',
+        ),
+      ],
+    );
+
+    final syncEngine = MultiCameraSyncEngine();
+    syncEngine.registerCamera(const SynchronizedCameraStream(
+      cameraId: 'cam_a',
+      cameraName: 'Camera A (Side Finish)',
+      perspective: CameraPerspective.finishLineSide,
+      fps: 120,
+      resolution: '1080p',
+      localVideoPath: '/storage/cam_a.mp4',
+      t0StartMicros: 0,
+      clockOffsetMicros: 0,
+      syncUncertaintyMillis: 0.8,
+    ));
+
+    syncEngine.registerCamera(const SynchronizedCameraStream(
+      cameraId: 'cam_b',
+      cameraName: 'Camera B (Frontal)',
+      perspective: CameraPerspective.finishLineFrontal,
+      fps: 60,
+      resolution: '1080p',
+      localVideoPath: '/storage/cam_b.mp4',
+      t0StartMicros: 0,
+      clockOffsetMicros: 500,
+      syncUncertaintyMillis: 1.2,
+    ));
+
+    EvidencePackage? submittedEvidence;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          cameraSyncEngine: syncEngine,
+          onAdjudicationSubmitted: (evidence) {
+            submittedEvidence = evidence;
+          },
+        ),
+      ),
+    );
+
+    // Initial assertions
+    expect(find.textContaining('TIMECODE:'), findsOneWidget);
+    expect(find.textContaining('Sync Uncertainty: ±1.2ms'), findsOneWidget);
+
+    // 1. Frame stepping: Tap +1 frame
+    await tester.tap(find.byKey(const Key('btn_step_fwd_1')));
+    await tester.pump();
+    expect(find.text('#1371'), findsOneWidget);
+
+    // 2. Tap 0.1x speed chip
+    await tester.tap(find.text('0.1x'));
+    await tester.pump();
+
+    // 3. Toggle multi-camera split view
+    await tester.tap(find.byKey(const Key('btn_toggle_split')));
+    await tester.pump();
+    expect(find.textContaining('Camera B: Frontal Bib View'), findsOneWidget);
+
+    // 4. Mark crossing for Lane 3
+    await tester.tap(find.byKey(const Key('btn_mark_lane_3')));
+    await tester.pump();
+    expect(find.textContaining('f#1371'), findsOneWidget);
+
+    // 5. Submit evidence to referee
+    await tester.tap(find.byKey(const Key('btn_seal_and_submit')));
+    await tester.pump();
+
+    expect(submittedEvidence, isNotNull);
+    expect(submittedEvidence!.raceId, equals('race_1'));
+    expect(submittedEvidence!.annotatedCrossings.first.laneNumber, equals(3));
+    expect(submittedEvidence!.evidencePackageHash.length, equals(64)); // Valid SHA-256 seal
+  });
+}
