@@ -38,7 +38,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify user is transitioned to TrueLapHomeScreen
-    expect(find.textContaining('St. Jude Annual Athletics Championship 2026'), findsOneWidget);
+    expect(find.textContaining('Athletics Championship 2026'), findsOneWidget);
     expect(find.byKey(const Key('btn_logout')), findsOneWidget);
 
     // 5. Test Logout Flow

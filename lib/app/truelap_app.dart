@@ -180,38 +180,29 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     });
 
     _currentEvent = widget.initialEvent ?? Event(
-      id: 'evt_state_2026',
-      orgId: 'org_st_jude',
-      name: 'St. Jude Annual Athletics Championship 2026',
+      id: 'evt_competition_${DateTime.now().year}',
+      orgId: 'org_primary',
+      name: 'Athletics Championship 2026',
       venue: 'Main Synthetic Track & Field',
       startDate: DateTime.now(),
       endDate: DateTime.now().add(const Duration(days: 2)),
     );
 
     _currentRace = widget.initialRace ?? const Race(
-      id: 'race_boys_100m_final',
-      eventId: 'evt_state_2026',
+      id: 'race_100m_01',
+      eventId: 'evt_competition_2026',
       sportType: 'ATHLETICS',
-      category: 'Boys U-16',
-      discipline: '100m Final',
+      category: 'Open Category',
+      discipline: '100m Sprint',
       distanceMeters: 100,
       state: RaceLifecycleState.ready,
     );
 
     _currentHeat = widget.initialHeat ?? const Heat(
       id: 'heat_100m_01',
-      raceId: 'race_boys_100m_final',
+      raceId: 'race_100m_01',
       heatNumber: 1,
-      lanes: [
-        Lane(laneNumber: 3, participantId: 'p_1', participantName: 'Aryan Sharma', bibNumber: '101', teamName: 'Green House'),
-        Lane(laneNumber: 4, participantId: 'p_2', participantName: 'Dev Patel', bibNumber: '102', teamName: 'Blue House'),
-        Lane(laneNumber: 2, participantId: 'p_3', participantName: 'Rohan Gupta', bibNumber: '103', teamName: 'Red House'),
-        Lane(laneNumber: 5, participantId: 'p_4', participantName: 'Aditya Verma', bibNumber: '104', teamName: 'Yellow House'),
-        Lane(laneNumber: 6, participantId: 'p_5', participantName: 'Kabir Khan', bibNumber: '105', teamName: 'Green House'),
-        Lane(laneNumber: 1, participantId: 'p_6', participantName: 'Vihaan Joshi', bibNumber: '106', teamName: 'Blue House'),
-        Lane(laneNumber: 7, participantId: 'p_7', participantName: 'Arjun Reddy', bibNumber: '107', teamName: 'Red House'),
-        Lane(laneNumber: 8, participantId: 'p_8', participantName: 'Reyansh Roy', bibNumber: '108', teamName: 'Yellow House'),
-      ],
+      lanes: [],
     );
 
     _cameraSyncEngine = MultiCameraSyncEngine();
@@ -239,13 +230,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       syncUncertaintyMillis: 1.2,
     ));
 
-    _currentRankings = widget.initialRankings ?? [
-      const RankedAthlete(rank: 1, laneNumber: 3, bibNumber: '101', participantName: 'Aryan Sharma', teamName: 'Green House', elapsedMillis: 11416, formattedTime: '11.416', points: 10),
-      const RankedAthlete(rank: 2, laneNumber: 4, bibNumber: '102', participantName: 'Dev Patel', teamName: 'Blue House', elapsedMillis: 11425, formattedTime: '11.425', points: 7),
-      const RankedAthlete(rank: 3, laneNumber: 2, bibNumber: '103', participantName: 'Rohan Gupta', teamName: 'Red House', elapsedMillis: 11433, formattedTime: '11.433', points: 5),
-      const RankedAthlete(rank: 4, laneNumber: 5, bibNumber: '104', participantName: 'Aditya Verma', teamName: 'Yellow House', elapsedMillis: 11620, formattedTime: '11.620', points: 3),
-      const RankedAthlete(rank: 5, laneNumber: 6, bibNumber: '105', participantName: 'Kabir Khan', teamName: 'Green House', elapsedMillis: 11840, formattedTime: '11.840', points: 1),
-    ];
+    _currentRankings = widget.initialRankings ?? [];
   }
 
   void _confirmSignOut(BuildContext context) {

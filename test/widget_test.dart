@@ -15,11 +15,11 @@ void main() {
     // Verify App Bar Branding & Event title
     expect(find.text('TrueLap'), findsOneWidget);
     expect(find.text('PRO'), findsOneWidget);
-    expect(find.textContaining('St. Jude Annual Athletics Championship 2026'), findsOneWidget);
+    expect(find.textContaining('Athletics Championship 2026'), findsOneWidget);
     expect(find.textContaining('Sync: ±0.8ms'), findsOneWidget);
 
     // Verify Dashboard Race Card
-    expect(find.text('Boys U-16 — 100m Final'), findsOneWidget);
+    expect(find.text('Open Category — 100m Sprint'), findsOneWidget);
 
     // Verify Module Cards
     expect(find.byKey(const Key('card_device_hub')), findsOneWidget);

@@ -161,6 +161,11 @@ void main() {
       await tester.tap(find.byIcon(Icons.people_alt_outlined));
       await tester.pumpAndSettle();
 
+      // Load sample training heat first
+      expect(find.byKey(const Key('btn_load_sample_empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_load_sample_empty')));
+      await tester.pumpAndSettle();
+
       // Open popup menu and tap Clear Roster
       await tester.tap(find.byTooltip('More Options'));
       await tester.pumpAndSettle();
