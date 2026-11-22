@@ -1,0 +1,74 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/features/starter/starter_screen.dart';
+
+void main() {
+  testWidgets('StarterScreen interactive countdown and false-start recall', (tester) async {
+    bool startCalled = false;
+    bool falseStartCalled = false;
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Runner A',
+          bibNumber: '101',
+          teamName: 'Green House',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StarterScreen(
+          race: race,
+          heat: heat,
+          onStartTriggered: () {
+            startCalled = true;
+          },
+          onFalseStartAborted: () {
+            falseStartCalled = true;
+          },
+        ),
+      ),
+    );
+
+    // Initial state
+    expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+    expect(find.byKey(const Key('btn_marks')), findsOneWidget);
+
+    // 1. Tap "ON YOUR MARKS"
+    await tester.tap(find.byKey(const Key('btn_marks')));
+    await tester.pump();
+    expect(find.text('ON YOUR MARKS'), findsOneWidget);
+
+    // 2. Tap "SET"
+    await tester.tap(find.byKey(const Key('btn_set')));
+    await tester.pump();
+    expect(find.text('SET'), findsOneWidget);
+
+    // 3. Tap "START GUN"
+    await tester.tap(find.byKey(const Key('btn_start')));
+    await tester.pump();
+    expect(startCalled, isTrue);
+
+    // 4. Tap "FALSE START / RECALL"
+    await tester.tap(find.byKey(const Key('btn_false_start')));
+    await tester.pump();
+    expect(falseStartCalled, isTrue);
+  });
+}
