@@ -1416,11 +1416,10 @@ class _FinishCanvasPainter extends CustomPainter {
       final lane = lanes[i];
       final yCenter = (i + 0.5) * laneHeight;
 
-      // Simulated torso physics:
-      // Lane 3 crosses at frame 1370
-      // Lane 4 crosses at frame 1371
-      // Lane 2 crosses at frame 1372
-      final crossingTargetFrame = 1370 + (lane.laneNumber % 3);
+      // Dynamic torso positioning: uses detected crossing frame if auto-adjudicated,
+      // fallback to lane baseline
+      final crossingTargetFrame = autoMarks?[lane.laneNumber]?.detectedFrame ??
+          (1370 + (lane.laneNumber % 3));
       final frameDiff = currentFrame - crossingTargetFrame;
 
       // Position along X relative to finish line
