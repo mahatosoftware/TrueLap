@@ -150,6 +150,7 @@ class Participant {
   final AthleteStatus status;
   final String? qrPayload;
   final double? seedTimeSeconds;
+  final String? category;
 
   const Participant({
     required this.id,
@@ -163,12 +164,14 @@ class Participant {
     this.status = AthleteStatus.registered,
     this.qrPayload,
     this.seedTimeSeconds,
+    this.category,
   });
 
   Participant copyWith({
     AthleteStatus? status,
     double? seedTimeSeconds,
     String? qrPayload,
+    String? category,
   }) {
     return Participant(
       id: id,
@@ -182,6 +185,7 @@ class Participant {
       status: status ?? this.status,
       qrPayload: qrPayload ?? this.qrPayload,
       seedTimeSeconds: seedTimeSeconds ?? this.seedTimeSeconds,
+      category: category ?? this.category,
     );
   }
 
@@ -197,6 +201,7 @@ class Participant {
     'status': status.name,
     'qrPayload': qrPayload,
     'seedTimeSeconds': seedTimeSeconds,
+    if (category != null) 'category': category,
   };
 
   factory Participant.fromJson(Map<String, dynamic> json) => Participant(
@@ -211,6 +216,7 @@ class Participant {
     status: AthleteStatus.values.byName(json['status'] as String? ?? 'registered'),
     qrPayload: json['qrPayload'] as String?,
     seedTimeSeconds: (json['seedTimeSeconds'] as num?)?.toDouble(),
+    category: json['category'] as String?,
   );
 }
 

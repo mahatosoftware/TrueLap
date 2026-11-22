@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:truelap/app/truelap_app.dart';
+import 'package:truelap/core/models/domain_models.dart';
+
+void main() {
+  group('TrueLap Event Setup, Multi-Race Categories & Player Repository Tests', () {
+    testWidgets('Officials can switch races and add new race categories on the fly', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrueLapHomeScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify initial active race
+      expect(find.text('Open Category — 100m Sprint'), findsOneWidget);
+
+      // Open switch race menu
+      expect(find.byKey(const Key('btn_switch_race_menu')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_switch_race_menu')));
+      await tester.pumpAndSettle();
+
+      // Verify available pre-configured categories
+      expect(find.text('Girls U-16 — 200m Sprint'), findsOneWidget);
+      expect(find.text('Senior Men — 400m Sprint'), findsOneWidget);
+      expect(find.text('Add New Race / Category'), findsOneWidget);
+
+      // Switch to Girls U-16 200m
+      await tester.tap(find.text('Girls U-16 — 200m Sprint'));
+      await tester.pumpAndSettle();
+
+      // Verify active race switched
+      expect(find.text('Girls U-16 — 200m Sprint'), findsOneWidget);
+
+      // Open menu again and tap Add New Race / Category
+      await tester.tap(find.byKey(const Key('btn_switch_race_menu')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add New Race / Category'));
+      await tester.pumpAndSettle();
+
+      // Fill in new race dialog
+      final categoryField = find.widgetWithText(TextField, 'Division / Category (e.g. Boys U-14, Girls U-16, Senior Men)');
+      await tester.enterText(categoryField, 'Boys U-14');
+
+      final disciplineField = find.widgetWithText(TextField, 'Discipline (e.g. 100m, 200m, 400m, 800m, 4x100m Relay)');
+      await tester.enterText(disciplineField, '80m Hurdles');
+
+      // Submit new race
+      expect(find.byKey(const Key('btn_confirm_add_race')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_confirm_add_race')));
+      await tester.pumpAndSettle();
+
+      // Verify new race is now active
+      expect(find.text('Boys U-14 — 80m Hurdles'), findsOneWidget);
+    });
+
+    testWidgets('Officials can manage Event Player Repository and register participants', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrueLapHomeScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Athletes tab
+      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      await tester.pumpAndSettle();
+
+      // Switch sub-tab to Player Repository
+      await tester.tap(find.textContaining('Player Repo'));
+      await tester.pumpAndSettle();
+
+      // Verify Repository empty state
+      expect(find.text('Event Player Repository is Empty'), findsOneWidget);
+
+      // Register new participant in repository
+      expect(find.byKey(const Key('btn_register_first_participant')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_register_first_participant')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Register Athlete in Repository'), findsOneWidget);
+
+      final bibField = find.widgetWithText(TextField, 'Bib Number (e.g. 101)');
+      await tester.enterText(bibField, '777');
+
+      final nameField = find.widgetWithText(TextField, 'Athlete Full Name');
+      await tester.enterText(nameField, 'Kylian Mbappe');
+
+      final teamField = find.widgetWithText(TextField, 'Team / Club / House');
+      await tester.enterText(teamField, 'Blue House');
+
+      // Submit registration
+      expect(find.byKey(const Key('btn_confirm_register_participant')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_confirm_register_participant')));
+      await tester.pumpAndSettle();
+
+      // Verify athlete appears in repository
+      expect(find.text('Kylian Mbappe'), findsOneWidget);
+      expect(find.text('#777'), findsOneWidget);
+    });
+
+    testWidgets('Officials can load sample repository and allocate athletes to active race with auto-seeding', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrueLapHomeScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Athletes tab
+      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      await tester.pumpAndSettle();
+
+      // Switch to Player Repository
+      await tester.tap(find.textContaining('Player Repo'));
+      await tester.pumpAndSettle();
+
+      // Load sample repository
+      expect(find.byKey(const Key('btn_load_sample_repo_empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_load_sample_repo_empty')));
+      await tester.pumpAndSettle();
+
+      // Verify 12 athletes loaded
+      expect(find.textContaining('Aryan Sharma'), findsOneWidget);
+      expect(find.textContaining('Dev Patel'), findsOneWidget);
+
+      // Switch back to Race Lanes sub-tab
+      await tester.tap(find.textContaining('Race Lanes'));
+      await tester.pumpAndSettle();
+
+      // Open Allocation Dialog from Repository
+      expect(find.byKey(const Key('btn_allocate_from_repo_empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_allocate_from_repo_empty')));
+      await tester.pumpAndSettle();
+
+      // Verify dialog is open
+      expect(find.textContaining('Allocate Athletes to'), findsOneWidget);
+
+      // Select All athletes
+      await tester.tap(find.text('Select All'));
+      await tester.pumpAndSettle();
+
+      // Auto-Seed into preferred lanes
+      expect(find.byKey(const Key('btn_auto_seed_allocate')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_auto_seed_allocate')));
+      await tester.pumpAndSettle();
+
+      // Verify athletes are now allocated into race lanes
+      expect(find.textContaining('#101'), findsOneWidget);
+      expect(find.textContaining('Aryan Sharma'), findsOneWidget);
+      expect(find.text('CHECKED-IN'), findsWidgets);
+    });
+  });
+}
