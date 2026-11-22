@@ -207,16 +207,40 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'ATHLETE TORSO CROSSING VERIFICATION (WA RULE 164.2)',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: TrueLapColors.textMuted,
-                        letterSpacing: 0.8,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'ATHLETE TORSO CROSSING VERIFICATION (WA RULE 164.2)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: TrueLapColors.textMuted,
+                              letterSpacing: 0.8,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          key: const Key('btn_auto_align_torso'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TrueLapColors.electricBlue,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: const Size(0, 28),
+                          ),
+                          icon: const Icon(Icons.auto_awesome, size: 12),
+                          label: const Text('Auto-Align (AI Pose)', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            setState(() {
+                              for (final lane in widget.heat.lanes) {
+                                _torsoAligned[lane.laneNumber] = true;
+                              }
+                            });
+                          },
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     Expanded(

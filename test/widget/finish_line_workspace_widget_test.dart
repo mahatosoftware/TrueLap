@@ -128,6 +128,112 @@ void main() {
     expect(submittedEvidence!.evidencePackageHash.length, equals(64)); // Valid SHA-256 seal
   });
 
+  testWidgets('FinishLineWorkspaceScreen supports AI Torso and IR Gate automated adjudication with 1-tap accept and frame nudging', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_1',
+      orgId: 'org_1',
+      name: 'Inter-School Championship 2026',
+      venue: 'Main Track',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Aryan Sharma',
+          bibNumber: '101',
+          teamName: 'Green House',
+        ),
+        Lane(
+          laneNumber: 4,
+          participantId: 'p_2',
+          participantName: 'Dev Patel',
+          bibNumber: '102',
+          teamName: 'Blue House',
+        ),
+      ],
+    );
+
+    final syncEngine = MultiCameraSyncEngine();
+    syncEngine.registerCamera(const SynchronizedCameraStream(
+      cameraId: 'cam_a',
+      cameraName: 'Camera A (Side Finish)',
+      perspective: CameraPerspective.finishLineSide,
+      fps: 120,
+      resolution: '1080p',
+      localVideoPath: '/storage/cam_a.mp4',
+      t0StartMicros: 0,
+      clockOffsetMicros: 0,
+      syncUncertaintyMillis: 0.8,
+    ));
+
+    EvidencePackage? submittedEvidence;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          cameraSyncEngine: syncEngine,
+          onAdjudicationSubmitted: (evidence) {
+            submittedEvidence = evidence;
+          },
+        ),
+      ),
+    );
+
+    // 1. Verify Auto-Adjudication toolbar buttons exist
+    expect(find.byKey(const Key('btn_auto_adjudicate_ai')), findsOneWidget);
+    expect(find.byKey(const Key('btn_auto_adjudicate_hardware')), findsOneWidget);
+    expect(find.byKey(const Key('btn_accept_all_auto')), findsOneWidget);
+
+    // 2. Trigger AI Torso Auto-Detection
+    await tester.tap(find.byKey(const Key('btn_auto_adjudicate_ai')));
+    await tester.pump();
+
+    // Verify AI detected status and close finish flag (both Lane 3 and Lane 4 flagged)
+    expect(find.textContaining('AI Torso Pose:'), findsOneWidget);
+    expect(find.textContaining('CLOSE (<10ms)'), findsNWidgets(2));
+
+    // 3. Nudge Lane 3 by +1 frame
+    await tester.tap(find.byKey(const Key('btn_nudge_lane_3_plus')));
+    await tester.pump();
+
+    // 4. Trigger 1-Tap Accept All Auto-Marks
+    await tester.ensureVisible(find.byKey(const Key('btn_accept_all_auto')));
+    await tester.tap(find.byKey(const Key('btn_accept_all_auto')));
+    await tester.pump();
+
+    // 5. Submit and verify evidence package reflects auto-adjudicated markings
+    await tester.tap(find.byKey(const Key('btn_seal_and_submit')));
+    await tester.pump();
+
+    expect(submittedEvidence, isNotNull);
+    expect(submittedEvidence!.annotatedCrossings.length, equals(2));
+    expect(submittedEvidence!.adjudicationOutcome, equals(AdjudicationOutcome.closeFinishResolved));
+  });
+
   testWidgets('FinishLineWorkspaceScreen on compact phone viewport does not overflow', (tester) async {
     tester.view.physicalSize = const Size(800, 390); // Mobile landscape
     tester.view.devicePixelRatio = 1.0;
