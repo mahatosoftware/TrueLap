@@ -307,4 +307,85 @@ void main() {
 
     await tester.pumpAndSettle();
   });
+
+  testWidgets('FinishLineWorkspaceScreen toggles Live Camera mode, camera HUD and controls', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_1',
+      orgId: 'org_1',
+      name: 'Inter-School Championship 2026',
+      venue: 'Main Track',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Aryan Sharma',
+          bibNumber: '101',
+          teamName: 'Green House',
+        ),
+      ],
+    );
+
+    final syncEngine = MultiCameraSyncEngine();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          cameraSyncEngine: syncEngine,
+          onAdjudicationSubmitted: (_) {},
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Verify initial Scrubber mode
+    expect(find.byKey(const Key('btn_switch_to_scrubber')), findsOneWidget);
+    expect(find.byKey(const Key('btn_switch_to_live_cam')), findsOneWidget);
+
+    // Switch to Live Camera mode via top pill
+    await tester.tap(find.byKey(const Key('btn_switch_to_live_cam')));
+    await tester.pumpAndSettle();
+
+    // Verify Live Camera elements are visible
+    expect(find.textContaining('LIVE CAMERA:'), findsOneWidget);
+    expect(find.byKey(const Key('btn_capture_finish_frame')), findsOneWidget);
+
+    // Tap Capture Finish Burst
+    await tester.tap(find.byKey(const Key('btn_capture_finish_frame')));
+    await tester.pumpAndSettle();
+
+    // After capture, should seamlessly return to Scrubber mode for adjudication
+    expect(find.textContaining('TIMECODE:'), findsOneWidget);
+
+    // Toggle camera mode via AppBar action button
+    await tester.tap(find.byKey(const Key('btn_toggle_camera_mode')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('LIVE CAMERA:'), findsOneWidget);
+  });
 }

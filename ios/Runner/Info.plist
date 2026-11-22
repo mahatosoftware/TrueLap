@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>TrueLap requires camera access to capture high-speed photo-finish video evidence and perform real-time finish line adjudication.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>TrueLap requires microphone access for audio start-gun sound detection and synchronized audio-video evidence.</string>
 </dict>
 </plist>

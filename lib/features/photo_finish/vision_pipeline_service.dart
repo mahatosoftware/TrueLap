@@ -6,7 +6,7 @@
 /// - Athlete Detection: YOLOX model (Apache 2.0)
 /// - Athlete Tracking: ByteTrack (MIT)
 /// - Pose Estimation: MediaPipe (Apache 2.0)
-library vision_pipeline_service;
+library;
 
 import 'dart:math';
 import 'package:flutter/material.dart';

@@ -115,5 +115,11 @@ void main() {
     );
 
     await tester.pumpAndSettle();
+
+    // Toggle Live Camera feed
+    await tester.tap(find.byKey(const Key('btn_toggle_camera_mode')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('LIVE CAMERA STREAM'), findsOneWidget);
   });
 }

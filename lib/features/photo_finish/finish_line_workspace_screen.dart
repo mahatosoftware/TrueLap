@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:camera/camera.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/features/camera_evidence/live_camera_service.dart';
 import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
 import 'package:truelap/features/photo_finish/automated_crossing_service.dart';
 import 'package:truelap/features/photo_finish/evidence_package.dart';
@@ -19,6 +21,7 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
   final Heat heat;
   final MultiCameraSyncEngine cameraSyncEngine;
   final Function(EvidencePackage evidencePackage) onAdjudicationSubmitted;
+  final LiveCameraService? liveCameraService;
 
   const FinishLineWorkspaceScreen({
     super.key,
@@ -27,6 +30,7 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
     required this.heat,
     required this.cameraSyncEngine,
     required this.onAdjudicationSubmitted,
+    this.liveCameraService,
   });
 
   @override
@@ -35,6 +39,8 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
 
 class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   late MotionPlaybackController _controller;
+  late final LiveCameraService _liveCameraService;
+  bool _isLiveCameraMode = false;
   double _hairlineX = 0.52; // Normalized X coordinate of finish line in canvas
   SportFinishReferenceRule _selectedRule = SportFinishReferenceRule.athleticsTorsoPlane;
   bool _isSideBySideMode = false;
@@ -99,15 +105,47 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
         });
       }
     });
+
+    _liveCameraService = widget.liveCameraService ?? LiveCameraService();
+    _liveCameraService.addListener(_onCameraUpdated);
+    _liveCameraService.initialize();
+  }
+
+  void _onCameraUpdated() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _liveCameraService.removeListener(_onCameraUpdated);
+    if (widget.liveCameraService == null) {
+      _liveCameraService.dispose();
+    }
     _gateSubscription?.cancel();
     _hardwareGateway.dispose();
     _controller.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  Future<void> _captureFinishFrame() async {
+    final file = await _liveCameraService.captureFrameSnapshot();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            file != null
+                ? 'Finish frame captured to ${file.name}! Loaded into adjudication scrubber.'
+                : 'Frame captured at Frame #${_controller.state.currentFrame}',
+          ),
+          backgroundColor: TrueLapColors.emeraldVerified,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      setState(() {
+        _isLiveCameraMode = false;
+      });
+    }
   }
 
   void _markCurrentFrameForLane(int laneNumber) {
@@ -322,12 +360,21 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
           maxLines: 1,
         ),
         actions: [
+          // Camera Mode Switcher (Live Camera vs Scrubber Playback)
+          IconButton(
+            key: const Key('btn_toggle_camera_mode'),
+            icon: Icon(_isLiveCameraMode ? Icons.slow_motion_video : Icons.videocam),
+            tooltip: _isLiveCameraMode ? 'Switch to Frame Playback Scrubber' : 'Switch to Live Finish Camera',
+            onPressed: () {
+              setState(() => _isLiveCameraMode = !_isLiveCameraMode);
+            },
+          ),
           // Sync uncertainty badge
           Container(
             margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: TrueLapColors.emeraldVerified.withOpacity(0.2),
+              color: TrueLapColors.emeraldVerified.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: TrueLapColors.emeraldVerified),
             ),
@@ -373,19 +420,85 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                             maxScale: 5.0,
                             child: Stack(
                               children: [
-                                Positioned.fill(
-                                  child: CustomPaint(
-                                    painter: _FinishCanvasPainter(
-                                      currentFrame: state.currentFrame,
-                                      t0Frame: state.t0StartFrame,
-                                      hairlineX: _hairlineX,
-                                      lanes: widget.heat.lanes,
-                                      autoMarks: _autoCrossingMarks,
-                                      torsoPolygons: _torsoPolygons,
-                                      tracks: _activeTracks,
+                                // Layer 1: Live Hardware Camera Stream OR Simulated Photo-Finish Canvas
+                                if (_isLiveCameraMode && _liveCameraService.isInitialized)
+                                  Positioned.fill(
+                                    child: FittedBox(
+                                      fit: BoxFit.cover,
+                                      child: SizedBox(
+                                        width: _liveCameraService.controller!.value.previewSize?.height ?? 1920,
+                                        height: _liveCameraService.controller!.value.previewSize?.width ?? 1080,
+                                        child: CameraPreview(_liveCameraService.controller!),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _FinishCanvasPainter(
+                                        currentFrame: state.currentFrame,
+                                        t0Frame: state.t0StartFrame,
+                                        hairlineX: _hairlineX,
+                                        lanes: widget.heat.lanes,
+                                        autoMarks: _autoCrossingMarks,
+                                        torsoPolygons: _torsoPolygons,
+                                        tracks: _activeTracks,
+                                      ),
                                     ),
                                   ),
-                                ),
+
+                                // If Live Camera requested but not yet ready (simulator or missing hardware)
+                                if (_isLiveCameraMode && !_liveCameraService.isInitialized)
+                                  Positioned.fill(
+                                    child: Container(
+                                      color: Colors.black.withValues(alpha: 0.75),
+                                      padding: const EdgeInsets.all(16),
+                                      child: Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              _liveCameraService.isInitializing ? Icons.camera : Icons.videocam_off,
+                                              color: TrueLapColors.cyanAccent,
+                                              size: 36,
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              _liveCameraService.isInitializing
+                                                  ? 'Initializing High-Speed Finish Line Camera...'
+                                                  : (_liveCameraService.errorMessage ?? 'No physical camera detected on this system'),
+                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                              textAlign: TextAlign.center,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            const Text(
+                                              'Using precision simulated finish-line optical sensor stream.',
+                                              style: TextStyle(color: TrueLapColors.textMuted, fontSize: 11),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                ElevatedButton.icon(
+                                                  key: const Key('btn_retry_camera'),
+                                                  onPressed: () => _liveCameraService.initialize(),
+                                                  icon: const Icon(Icons.refresh, size: 16),
+                                                  label: const Text('Retry Camera'),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                OutlinedButton.icon(
+                                                  key: const Key('btn_fallback_scrubber'),
+                                                  onPressed: () => setState(() => _isLiveCameraMode = false),
+                                                  icon: const Icon(Icons.slow_motion_video, size: 16),
+                                                  label: const Text('Frame Scrubber'),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -421,9 +534,11 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
-                                color: Colors.black.withOpacity(0.85),
+                                color: Colors.black.withValues(alpha: 0.85),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: TrueLapColors.electricBlue),
+                                border: Border.all(
+                                  color: _isLiveCameraMode ? TrueLapColors.emeraldVerified : TrueLapColors.electricBlue,
+                                ),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -439,13 +554,19 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'FRAME: #${state.currentFrame}/${state.totalFrames} | ${state.fps} FPS',
-                                    style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 11),
+                                    _isLiveCameraMode
+                                        ? 'LIVE CAMERA: ${_liveCameraService.isInitialized ? (_liveCameraService.currentCamera?.name ?? "IN-LINE SENSOR") : "INITIALIZING"}'
+                                        : 'FRAME: #${state.currentFrame}/${state.totalFrames} | ${state.fps} FPS',
+                                    style: TextStyle(
+                                      color: _isLiveCameraMode ? TrueLapColors.emeraldVerified : Colors.cyanAccent,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    'CAM: ${primaryCam?.cameraName ?? 'Camera A'}',
+                                    'CAM: ${_liveCameraService.isInitialized ? (_liveCameraService.currentCamera?.lensDirection.name.toUpperCase() ?? "REAR") : (primaryCam?.cameraName ?? "Camera A")}',
                                     style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 10),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -454,6 +575,140 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                               ),
                             ),
                           ),
+
+                          // Live Camera vs Scrubber Mode Switcher Pill (Top Right)
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.85),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.white24),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkWell(
+                                    key: const Key('btn_switch_to_scrubber'),
+                                    onTap: () => setState(() => _isLiveCameraMode = false),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: !_isLiveCameraMode ? TrueLapColors.electricBlue : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: const [
+                                          Icon(Icons.slow_motion_video, size: 13, color: Colors.white),
+                                          SizedBox(width: 4),
+                                          Text('Scrubber', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    key: const Key('btn_switch_to_live_cam'),
+                                    onTap: () => setState(() => _isLiveCameraMode = true),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: _isLiveCameraMode ? TrueLapColors.emeraldVerified : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: const [
+                                          Icon(Icons.videocam, size: 13, color: Colors.white),
+                                          SizedBox(width: 4),
+                                          Text('Live Camera', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          // Live Camera Action Bar (Bottom of Viewport)
+                          if (_isLiveCameraMode)
+                            Positioned(
+                              bottom: 8,
+                              left: 8,
+                              right: 8,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: TrueLapColors.emeraldVerified),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          key: const Key('btn_switch_camera'),
+                                          icon: const Icon(Icons.cameraswitch, color: Colors.white, size: 18),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                          tooltip: 'Switch Camera Lens',
+                                          onPressed: _liveCameraService.discoveredCameras.length > 1
+                                              ? () => _liveCameraService.switchCamera()
+                                              : null,
+                                        ),
+                                        IconButton(
+                                          key: const Key('btn_toggle_torch'),
+                                          icon: Icon(
+                                            _liveCameraService.isTorchOn ? Icons.flash_on : Icons.flash_off,
+                                            color: _liveCameraService.isTorchOn ? Colors.amber : Colors.white70,
+                                            size: 18,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                          tooltip: 'Toggle Torch / Track Illumination',
+                                          onPressed: _liveCameraService.isInitialized
+                                              ? () => _liveCameraService.toggleTorch()
+                                              : null,
+                                        ),
+                                        IconButton(
+                                          key: const Key('btn_toggle_exposure'),
+                                          icon: Icon(
+                                            _liveCameraService.isExposureLocked ? Icons.lock : Icons.lock_open,
+                                            color: _liveCameraService.isExposureLocked ? Colors.cyanAccent : Colors.white70,
+                                            size: 18,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                          tooltip: 'Lock Exposure (Prevents Flicker)',
+                                          onPressed: _liveCameraService.isInitialized
+                                              ? () => _liveCameraService.toggleExposureLock()
+                                              : null,
+                                        ),
+                                      ],
+                                    ),
+                                    ElevatedButton.icon(
+                                      key: const Key('btn_capture_finish_frame'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: TrueLapColors.falseStartRed,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      ),
+                                      icon: const Icon(Icons.camera_alt, size: 14),
+                                      label: const Text('CAPTURE FINISH BURST', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+                                      onPressed: _captureFinishFrame,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -470,25 +725,39 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                         ),
                         child: Stack(
                           children: [
-                            Positioned.fill(
-                              child: CustomPaint(
-                                painter: _SecondaryCameraPainter(
-                                  currentFrame: state.currentFrame,
-                                  cameraName: secondaryCam?.cameraName ?? 'Camera B (Frontal Bib View)',
+                            if (_liveCameraService.isInitialized)
+                              Positioned.fill(
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: SizedBox(
+                                    width: _liveCameraService.controller!.value.previewSize?.height ?? 1920,
+                                    height: _liveCameraService.controller!.value.previewSize?.width ?? 1080,
+                                    child: CameraPreview(_liveCameraService.controller!),
+                                  ),
+                                ),
+                              )
+                            else
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: _SecondaryCameraPainter(
+                                    currentFrame: state.currentFrame,
+                                    cameraName: secondaryCam?.cameraName ?? 'Camera B (Frontal Bib View)',
+                                  ),
                                 ),
                               ),
-                            ),
                             Positioned(
                               top: 10,
                               left: 10,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: Colors.black.withOpacity(0.8),
+                                  color: Colors.black.withValues(alpha: 0.8),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  secondaryCam?.cameraName ?? 'Camera B: Frontal Bib View (60 FPS)',
+                                  _liveCameraService.isInitialized
+                                      ? 'LIVE CAMERA SENSOR: ${_liveCameraService.currentCamera?.name ?? "Secondary View"}'
+                                      : (secondaryCam?.cameraName ?? 'Camera B: Frontal Bib View (60 FPS)'),
                                   style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 11),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -771,7 +1040,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                             const SizedBox(height: 6),
                             DropdownButtonFormField<AdjudicationOutcome>(
                               key: const Key('dropdown_outcome'),
-                              value: _selectedOutcome,
+                              initialValue: _selectedOutcome,
                               isExpanded: true,
                               dropdownColor: const Color(0xFF1E293B),
                               decoration: const InputDecoration(

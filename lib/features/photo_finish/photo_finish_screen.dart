@@ -1,18 +1,22 @@
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/features/camera_evidence/live_camera_service.dart';
 import 'package:truelap/features/timing/timing_engine.dart';
 
 class PhotoFinishScreen extends StatefulWidget {
   final Race race;
   final Heat heat;
   final Function(List<Lane> confirmedLanes) onAdjudicationSubmitted;
+  final LiveCameraService? liveCameraService;
 
   const PhotoFinishScreen({
     super.key,
     required this.race,
     required this.heat,
     required this.onAdjudicationSubmitted,
+    this.liveCameraService,
   });
 
   @override
@@ -25,8 +29,33 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
   final int _fps = 120;
   double _hairlineX = 0.55; // Normalized X coordinate of finish line in viewport
 
+  // Live Camera Subsystem
+  late final LiveCameraService _liveCameraService;
+  bool _isLiveCamera = false;
+
   // Verified crossing states
   final Map<int, bool> _torsoAligned = {3: true, 4: true};
+
+  @override
+  void initState() {
+    super.initState();
+    _liveCameraService = widget.liveCameraService ?? LiveCameraService();
+    _liveCameraService.addListener(_onCameraChanged);
+    _liveCameraService.initialize();
+  }
+
+  void _onCameraChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _liveCameraService.removeListener(_onCameraChanged);
+    if (widget.liveCameraService == null) {
+      _liveCameraService.dispose();
+    }
+    super.dispose();
+  }
 
   int get _currentElapsedMillis => ((_currentFrame - _baseT0Frame) * 1000) ~/ _fps;
 
@@ -48,15 +77,21 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
           maxLines: 1,
         ),
         actions: [
+          IconButton(
+            key: const Key('btn_toggle_camera_mode'),
+            icon: Icon(_isLiveCamera ? Icons.slow_motion_video : Icons.videocam),
+            tooltip: _isLiveCamera ? 'Switch to Scrubber' : 'Switch to Live Camera',
+            onPressed: () => setState(() => _isLiveCamera = !_isLiveCamera),
+          ),
           Container(
             margin: const EdgeInsets.only(right: 12),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: Colors.blue.withOpacity(0.2),
+              color: Colors.blue.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              '${_fps} FPS',
+              '$_fps FPS',
               style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 11),
             ),
           )
@@ -80,12 +115,24 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
                   width: double.infinity,
                   child: Stack(
                     children: [
-                      // Simulated Track View
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _TrackLanesPainter(currentFrame: _currentFrame),
+                      // Layer 1: Real Device Camera Feed OR Simulated Track View
+                      if (_isLiveCamera && _liveCameraService.isInitialized)
+                        Positioned.fill(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: _liveCameraService.controller!.value.previewSize?.height ?? 1920,
+                              height: _liveCameraService.controller!.value.previewSize?.width ?? 1080,
+                              child: CameraPreview(_liveCameraService.controller!),
+                            ),
+                          ),
+                        )
+                      else
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _TrackLanesPainter(currentFrame: _currentFrame),
+                          ),
                         ),
-                      ),
 
                       // Movable Finish-Line Hairline
                       Positioned(
@@ -101,7 +148,7 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
                         ),
                       ),
 
-                      // Timecode Overlay Box
+                      // Timecode / Live Camera Overlay Box
                       Positioned(
                         top: 10,
                         left: 10,
@@ -111,15 +158,19 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.85),
+                              color: Colors.black.withValues(alpha: 0.85),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: TrueLapColors.electricBlue),
+                              border: Border.all(
+                                color: _isLiveCamera ? TrueLapColors.emeraldVerified : TrueLapColors.electricBlue,
+                              ),
                             ),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
                               child: Text(
-                                'Timecode: ${TimingEngine.formatElapsed(_currentElapsedMillis)} | Frame: #$_currentFrame',
+                                _isLiveCamera
+                                    ? 'LIVE CAMERA STREAM | Lens: ${_liveCameraService.currentCamera?.lensDirection.name.toUpperCase() ?? "IN-LINE"}'
+                                    : 'Timecode: ${TimingEngine.formatElapsed(_currentElapsedMillis)} | Frame: #$_currentFrame',
                                 style: TrueLapTheme.timingDisplay(fontSize: 14),
                               ),
                             ),
