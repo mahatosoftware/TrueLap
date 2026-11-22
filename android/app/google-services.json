@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "855061052413",
+    "project_id": "truelap-prod",
+    "storage_bucket": "truelap-prod.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:855061052413:android:c0700822eeb67152abb794",
+        "android_client_info": {
+          "package_name": "in.mahato.truelap"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "855061052413-7aeki10ksba1pdoscnhb49mablfuhhta.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.mahato.truelap",
+            "certificate_hash": "6f3ef96b1a990d866b4cfc0f74b5ac04bb45366c"
+          }
+        },
+        {
+          "client_id": "855061052413-mjshbk11qe1svsl7d0oacc7hr2fbec7k.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.mahato.truelap",
+            "certificate_hash": "ab2c915b68d1143911d1aefd86e46f3c20455915"
+          }
+        },
+        {
+          "client_id": "855061052413-dn1alo2kb8kmeki6g46hm07096h6mfa8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBX0MxU0aJ28Fg3UMqJgeQkRXt1iCXGmbI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "855061052413-dn1alo2kb8kmeki6g46hm07096h6mfa8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

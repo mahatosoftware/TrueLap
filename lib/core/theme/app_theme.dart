@@ -10,6 +10,8 @@ class TrueLapColors {
   static const Color emeraldVerified = Color(0xFF10B981);
   static const Color amberWarning = Color(0xFFF59E0B);
   static const Color falseStartRed = Color(0xFFEF4444);
+  static const Color crimsonAbort = Color(0xFFEF4444);
+  static const Color cardBorder = Color(0xFF334155);
   static const Color textWhite = Color(0xFFF8FAFC);
   static const Color textMuted = Color(0xFF94A3B8);
 

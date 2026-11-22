@@ -250,6 +250,28 @@ class Team {
     silverCount: silverCount ?? this.silverCount,
     bronzeCount: bronzeCount ?? this.bronzeCount,
   );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'eventId': eventId,
+    'name': name,
+    'colorHex': colorHex,
+    'totalPoints': totalPoints,
+    'goldCount': goldCount,
+    'silverCount': silverCount,
+    'bronzeCount': bronzeCount,
+  };
+
+  factory Team.fromJson(Map<String, dynamic> json) => Team(
+    id: json['id'] as String,
+    eventId: json['eventId'] as String,
+    name: json['name'] as String,
+    colorHex: json['colorHex'] as String,
+    totalPoints: (json['totalPoints'] as num?)?.toInt() ?? 0,
+    goldCount: (json['goldCount'] as num?)?.toInt() ?? 0,
+    silverCount: (json['silverCount'] as num?)?.toInt() ?? 0,
+    bronzeCount: (json['bronzeCount'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class Race {
@@ -290,6 +312,30 @@ class Race {
     attemptNumber: attemptNumber ?? this.attemptNumber,
     activeHeatId: activeHeatId ?? this.activeHeatId,
   );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'eventId': eventId,
+    'sportType': sportType,
+    'category': category,
+    'discipline': discipline,
+    'distanceMeters': distanceMeters,
+    'state': state.name,
+    'attemptNumber': attemptNumber,
+    'activeHeatId': activeHeatId,
+  };
+
+  factory Race.fromJson(Map<String, dynamic> json) => Race(
+    id: json['id'] as String,
+    eventId: json['eventId'] as String,
+    sportType: json['sportType'] as String? ?? 'ATHLETICS',
+    category: json['category'] as String? ?? '',
+    discipline: json['discipline'] as String? ?? '',
+    distanceMeters: (json['distanceMeters'] as num?)?.toInt() ?? 100,
+    state: RaceLifecycleState.values.byName(json['state'] as String? ?? 'draft'),
+    attemptNumber: (json['attemptNumber'] as num?)?.toInt() ?? 1,
+    activeHeatId: json['activeHeatId'] as String?,
+  );
 }
 
 class Heat {
@@ -316,6 +362,25 @@ class Heat {
     heatNumber: heatNumber,
     lanes: lanes ?? this.lanes,
     status: status ?? this.status,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'raceId': raceId,
+    'heatNumber': heatNumber,
+    'lanes': lanes.map((l) => l.toJson()).toList(),
+    'status': status,
+  };
+
+  factory Heat.fromJson(Map<String, dynamic> json) => Heat(
+    id: json['id'] as String,
+    raceId: json['raceId'] as String,
+    heatNumber: (json['heatNumber'] as num?)?.toInt() ?? 1,
+    lanes: (json['lanes'] as List<dynamic>?)
+            ?.map((l) => Lane.fromJson(l as Map<String, dynamic>))
+            .toList() ??
+        const [],
+    status: json['status'] as String? ?? 'SCHEDULED',
   );
 }
 
@@ -357,6 +422,30 @@ class Lane {
     finishTimeMillis: finishTimeMillis ?? this.finishTimeMillis,
     finishRank: finishRank ?? this.finishRank,
   );
+
+  Map<String, dynamic> toJson() => {
+    'laneNumber': laneNumber,
+    'participantId': participantId,
+    'participantName': participantName,
+    'bibNumber': bibNumber,
+    'teamName': teamName,
+    'teamColorHex': teamColorHex,
+    'status': status.name,
+    'finishTimeMillis': finishTimeMillis,
+    'finishRank': finishRank,
+  };
+
+  factory Lane.fromJson(Map<String, dynamic> json) => Lane(
+    laneNumber: (json['laneNumber'] as num?)?.toInt() ?? 1,
+    participantId: json['participantId'] as String? ?? '',
+    participantName: json['participantName'] as String? ?? '',
+    bibNumber: json['bibNumber'] as String? ?? '',
+    teamName: json['teamName'] as String? ?? '',
+    teamColorHex: json['teamColorHex'] as String?,
+    status: AthleteStatus.values.byName(json['status'] as String? ?? 'checkedIn'),
+    finishTimeMillis: (json['finishTimeMillis'] as num?)?.toInt(),
+    finishRank: (json['finishRank'] as num?)?.toInt(),
+  );
 }
 
 class DeviceSession {
@@ -396,6 +485,28 @@ class DeviceSession {
     isReady: isReady ?? this.isReady,
     lastHeartbeat: lastHeartbeat ?? this.lastHeartbeat,
   );
+
+  Map<String, dynamic> toJson() => {
+    'deviceId': deviceId,
+    'modelName': modelName,
+    'role': role.name,
+    'batteryLevel': batteryLevel,
+    'clockOffsetMillis': clockOffsetMillis,
+    'uncertaintyMillis': uncertaintyMillis,
+    'isReady': isReady,
+    'lastHeartbeat': lastHeartbeat.toIso8601String(),
+  };
+
+  factory DeviceSession.fromJson(Map<String, dynamic> json) => DeviceSession(
+    deviceId: json['deviceId'] as String,
+    modelName: json['modelName'] as String? ?? '',
+    role: DeviceRole.values.byName(json['role'] as String? ?? 'timekeeper'),
+    batteryLevel: (json['batteryLevel'] as num?)?.toDouble() ?? 1.0,
+    clockOffsetMillis: (json['clockOffsetMillis'] as num?)?.toDouble() ?? 0.0,
+    uncertaintyMillis: (json['uncertaintyMillis'] as num?)?.toDouble() ?? 0.0,
+    isReady: json['isReady'] as bool? ?? false,
+    lastHeartbeat: DateTime.parse(json['lastHeartbeat'] as String),
+  );
 }
 
 class TimingObservation {
@@ -421,7 +532,6 @@ class TimingObservation {
     required this.recordedAt,
   });
 
-  // Check if this observation overlaps with another within confidence bounds
   bool overlapsWith(TimingObservation other) {
     final lowerA = elapsedMillis - uncertaintyMillis;
     final upperA = elapsedMillis + uncertaintyMillis;
@@ -430,6 +540,30 @@ class TimingObservation {
 
     return !(upperA < lowerB || upperB < lowerA);
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'raceId': raceId,
+    'heatId': heatId,
+    'laneNumber': laneNumber,
+    'bibNumber': bibNumber,
+    'source': source.name,
+    'elapsedMillis': elapsedMillis,
+    'uncertaintyMillis': uncertaintyMillis,
+    'recordedAt': recordedAt.toIso8601String(),
+  };
+
+  factory TimingObservation.fromJson(Map<String, dynamic> json) => TimingObservation(
+    id: json['id'] as String,
+    raceId: json['raceId'] as String,
+    heatId: json['heatId'] as String,
+    laneNumber: (json['laneNumber'] as num?)?.toInt() ?? 1,
+    bibNumber: json['bibNumber'] as String? ?? '',
+    source: TimingSourceType.values.byName(json['source'] as String? ?? 'manualJudgeTap'),
+    elapsedMillis: (json['elapsedMillis'] as num?)?.toInt() ?? 0,
+    uncertaintyMillis: (json['uncertaintyMillis'] as num?)?.toDouble() ?? 0.0,
+    recordedAt: DateTime.parse(json['recordedAt'] as String),
+  );
 }
 
 class RankedAthlete {
@@ -454,6 +588,30 @@ class RankedAthlete {
     this.status = AthleteStatus.finished,
     this.points = 0,
   });
+
+  Map<String, dynamic> toJson() => {
+    'rank': rank,
+    'laneNumber': laneNumber,
+    'bibNumber': bibNumber,
+    'participantName': participantName,
+    'teamName': teamName,
+    'elapsedMillis': elapsedMillis,
+    'formattedTime': formattedTime,
+    'status': status.name,
+    'points': points,
+  };
+
+  factory RankedAthlete.fromJson(Map<String, dynamic> json) => RankedAthlete(
+    rank: (json['rank'] as num?)?.toInt() ?? 1,
+    laneNumber: (json['laneNumber'] as num?)?.toInt() ?? 1,
+    bibNumber: json['bibNumber'] as String? ?? '',
+    participantName: json['participantName'] as String? ?? '',
+    teamName: json['teamName'] as String? ?? '',
+    elapsedMillis: (json['elapsedMillis'] as num?)?.toInt() ?? 0,
+    formattedTime: json['formattedTime'] as String? ?? '',
+    status: AthleteStatus.values.byName(json['status'] as String? ?? 'finished'),
+    points: (json['points'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class OfficialResult {
@@ -478,4 +636,31 @@ class OfficialResult {
     required this.signedAt,
     this.isPublished = false,
   });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'raceId': raceId,
+    'heatId': heatId,
+    'version': version,
+    'rankings': rankings.map((r) => r.toJson()).toList(),
+    'refereeUserId': refereeUserId,
+    'refereeSignature': refereeSignature,
+    'signedAt': signedAt.toIso8601String(),
+    'isPublished': isPublished,
+  };
+
+  factory OfficialResult.fromJson(Map<String, dynamic> json) => OfficialResult(
+    id: json['id'] as String,
+    raceId: json['raceId'] as String,
+    heatId: json['heatId'] as String,
+    version: (json['version'] as num?)?.toInt() ?? 1,
+    rankings: (json['rankings'] as List<dynamic>?)
+            ?.map((r) => RankedAthlete.fromJson(r as Map<String, dynamic>))
+            .toList() ??
+        const [],
+    refereeUserId: json['refereeUserId'] as String? ?? '',
+    refereeSignature: json['refereeSignature'] as String? ?? '',
+    signedAt: DateTime.parse(json['signedAt'] as String),
+    isPublished: json['isPublished'] as bool? ?? false,
+  );
 }

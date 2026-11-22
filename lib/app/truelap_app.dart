@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/services/firebase_auth_service.dart';
+import 'package:truelap/core/services/firestore_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/features/auth/auth_dialog.dart';
 import 'package:truelap/features/camera_evidence/camera_recording_service.dart';
 import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
 import 'package:truelap/features/devices/device_hub_screen.dart';
@@ -39,10 +42,18 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   late Heat _currentHeat;
   late MultiCameraSyncEngine _cameraSyncEngine;
   late List<RankedAthlete> _currentRankings;
+  late final FirebaseAuthService _authService;
+  late final FirestoreService _firestoreService;
 
   @override
   void initState() {
     super.initState();
+
+    _authService = FirebaseAuthService();
+    _firestoreService = FirestoreService();
+    _authService.authStateChanges.listen((_) {
+      if (mounted) setState(() {});
+    });
 
     _currentEvent = Event(
       id: 'evt_state_2026',
@@ -211,7 +222,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         ),
         actions: [
           Container(
-            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
               color: TrueLapColors.emeraldVerified.withOpacity(0.15),
@@ -224,6 +235,48 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 SizedBox(width: 4),
                 Text('Sync: ±0.8ms', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
               ],
+            ),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => AuthDialog.show(context, authService: _authService),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: _authService.currentUser != null
+                    ? TrueLapColors.electricBlue.withOpacity(0.2)
+                    : TrueLapColors.darkCard,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _authService.currentUser != null
+                      ? TrueLapColors.electricBlue
+                      : TrueLapColors.cardBorder,
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _authService.currentUser != null ? Icons.verified : Icons.cloud_outlined,
+                    color: _authService.currentUser != null
+                        ? TrueLapColors.cyanAccent
+                        : TrueLapColors.textMuted,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _authService.currentUser?.displayName ??
+                        _authService.currentUser?.email?.split('@').first ??
+                        'Sign In',
+                    style: TextStyle(
+                      color: _authService.currentUser != null ? Colors.white : TrueLapColors.textMuted,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
