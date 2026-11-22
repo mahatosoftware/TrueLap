@@ -73,4 +73,47 @@ void main() {
     await tester.pump();
     expect(submitted, isTrue);
   });
+
+  testWidgets('PhotoFinishScreen on compact phone viewport does not overflow', (tester) async {
+    tester.view.physicalSize = const Size(360, 640); // Compact mobile
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16 Long Distance',
+      discipline: '100m Championship Final',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Aryan Sharma Long Athlete Name',
+          bibNumber: '104',
+          teamName: 'Green House Athletics',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PhotoFinishScreen(
+          race: race,
+          heat: heat,
+          onAdjudicationSubmitted: (_) {},
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+  });
 }

@@ -42,18 +42,22 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: Text('Photo-Finish Review: ${widget.race.discipline} Heat ${widget.heat.heatNumber}'),
+        title: Text(
+          'Photo-Finish: ${widget.race.discipline} H${widget.heat.heatNumber}',
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+        ),
         actions: [
           Container(
-            margin: const EdgeInsets.only(right: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            margin: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: Colors.blue.withOpacity(0.2),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              '${_fps} FPS (8.3ms / frame)',
-              style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 12),
+              '${_fps} FPS',
+              style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 11),
             ),
           )
         ],
@@ -99,18 +103,26 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
 
                       // Timecode Overlay Box
                       Positioned(
-                        top: 12,
-                        left: 12,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.85),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: TrueLapColors.electricBlue),
-                          ),
-                          child: Text(
-                            'Timecode: ${TimingEngine.formatElapsed(_currentElapsedMillis)} | Frame: #$_currentFrame',
-                            style: TrueLapTheme.timingDisplay(fontSize: 16),
+                        top: 10,
+                        left: 10,
+                        right: 10,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.85),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: TrueLapColors.electricBlue),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Timecode: ${TimingEngine.formatElapsed(_currentElapsedMillis)} | Frame: #$_currentFrame',
+                                style: TrueLapTheme.timingDisplay(fontSize: 14),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -123,42 +135,66 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
             // Frame Navigation Control Strip
             Container(
               color: const Color(0xFF1E293B),
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  ElevatedButton(
-                    key: const Key('btn_prev_5f'),
-                    onPressed: () => _stepFrames(-5),
-                    child: const Text('-5f'),
-                  ),
-                  ElevatedButton(
-                    key: const Key('btn_prev_1f'),
-                    onPressed: () => _stepFrames(-1),
-                    child: const Text('-1f'),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black,
-                      borderRadius: BorderRadius.circular(6),
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ElevatedButton(
+                      key: const Key('btn_prev_5f'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: const Size(44, 36),
+                      ),
+                      onPressed: () => _stepFrames(-5),
+                      child: const Text('-5f'),
                     ),
-                    child: Text(
-                      '${TimingEngine.formatElapsed(_currentElapsedMillis)}s',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                    const SizedBox(width: 6),
+                    ElevatedButton(
+                      key: const Key('btn_prev_1f'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: const Size(44, 36),
+                      ),
+                      onPressed: () => _stepFrames(-1),
+                      child: const Text('-1f'),
                     ),
-                  ),
-                  ElevatedButton(
-                    key: const Key('btn_next_1f'),
-                    onPressed: () => _stepFrames(1),
-                    child: const Text('+1f'),
-                  ),
-                  ElevatedButton(
-                    key: const Key('btn_next_5f'),
-                    onPressed: () => _stepFrames(5),
-                    child: const Text('+5f'),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: TrueLapColors.cardBorder),
+                      ),
+                      child: Text(
+                        '${TimingEngine.formatElapsed(_currentElapsedMillis)}s',
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      key: const Key('btn_next_1f'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: const Size(44, 36),
+                      ),
+                      onPressed: () => _stepFrames(1),
+                      child: const Text('+1f'),
+                    ),
+                    const SizedBox(width: 6),
+                    ElevatedButton(
+                      key: const Key('btn_next_5f'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: const Size(44, 36),
+                      ),
+                      onPressed: () => _stepFrames(5),
+                      child: const Text('+5f'),
+                    ),
+                  ],
+                ),
               ),
             ),
 
@@ -167,20 +203,22 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
               flex: 3,
               child: Container(
                 color: const Color(0xFF0F172A),
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
                       'ATHLETE TORSO CROSSING VERIFICATION (WA RULE 164.2)',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         fontWeight: FontWeight.bold,
                         color: TrueLapColors.textMuted,
-                        letterSpacing: 1.0,
+                        letterSpacing: 0.8,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Expanded(
                       child: ListView(
                         children: [
@@ -189,18 +227,22 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 6),
                     ElevatedButton(
                       key: const Key('btn_submit_adjudication'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: TrueLapColors.emeraldVerified,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
                       ),
                       onPressed: () {
                         widget.onAdjudicationSubmitted(widget.heat.lanes);
                       },
-                      child: const Text(
-                        'SUBMIT PHOTO-FINISH ORDER TO REFEREE',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'SUBMIT PHOTO-FINISH ORDER TO REFEREE',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
                       ),
                     ),
                   ],
@@ -223,14 +265,26 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
 
     return Card(
       color: const Color(0xFF1E293B),
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 6),
       child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         leading: CircleAvatar(
+          radius: 14,
           backgroundColor: TrueLapColors.electricBlue,
-          child: Text('L$lane', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+          child: Text('L$lane', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 11)),
         ),
-        title: Text('#$bib — $name', style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('Crossing: $time (Torso Plane Verified)', style: const TextStyle(fontSize: 12)),
+        title: Text(
+          '#$bib — $name',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          'Crossing: $time (Torso Plane Verified)',
+          style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: Checkbox(
           value: isChecked,
           activeColor: TrueLapColors.emeraldVerified,
@@ -255,7 +309,6 @@ class _TrackLanesPainter extends CustomPainter {
       ..color = const Color(0xFF334155)
       ..strokeWidth = 1.0;
 
-    // Draw horizontal track lane dividers
     final laneHeight = size.height / 8;
     for (int i = 1; i < 8; i++) {
       canvas.drawLine(Offset(0, i * laneHeight), Offset(size.width, i * laneHeight), paint);

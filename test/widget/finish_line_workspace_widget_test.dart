@@ -97,7 +97,7 @@ void main() {
 
     // Initial assertions
     expect(find.textContaining('TIMECODE:'), findsOneWidget);
-    expect(find.textContaining('Sync Uncertainty: ±1.2ms'), findsOneWidget);
+    expect(find.textContaining('±1.2ms'), findsOneWidget);
 
     // 1. Frame stepping: Tap +1 frame
     await tester.tap(find.byKey(const Key('btn_step_fwd_1')));
@@ -126,5 +126,79 @@ void main() {
     expect(submittedEvidence!.raceId, equals('race_1'));
     expect(submittedEvidence!.annotatedCrossings.first.laneNumber, equals(3));
     expect(submittedEvidence!.evidencePackageHash.length, equals(64)); // Valid SHA-256 seal
+  });
+
+  testWidgets('FinishLineWorkspaceScreen on compact phone viewport does not overflow', (tester) async {
+    tester.view.physicalSize = const Size(800, 390); // Mobile landscape
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_1',
+      orgId: 'org_1',
+      name: 'Inter-School Championship 2026',
+      venue: 'Main Track',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(
+          laneNumber: 3,
+          participantId: 'p_1',
+          participantName: 'Aryan Sharma With A Really Long Name That Might Overflow',
+          bibNumber: '101',
+          teamName: 'Green House Athletics Academy Elite Team',
+        ),
+        Lane(
+          laneNumber: 4,
+          participantId: 'p_2',
+          participantName: 'Dev Patel',
+          bibNumber: '102',
+          teamName: 'Blue House',
+        ),
+      ],
+    );
+
+    final syncEngine = MultiCameraSyncEngine();
+    syncEngine.registerCamera(const SynchronizedCameraStream(
+      cameraId: 'cam_a',
+      cameraName: 'Camera A (Side Finish)',
+      perspective: CameraPerspective.finishLineSide,
+      fps: 120,
+      resolution: '1080p',
+      localVideoPath: '/storage/cam_a.mp4',
+      t0StartMicros: 0,
+      clockOffsetMicros: 0,
+      syncUncertaintyMillis: 0.8,
+    ));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          cameraSyncEngine: syncEngine,
+          onAdjudicationSubmitted: (_) {},
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
   });
 }

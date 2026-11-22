@@ -99,24 +99,25 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       leaderElapsed = ((_markedCrossingFrames[sortedLanes.first.laneNumber]! - state.t0StartFrame) * 1000) ~/ state.fps;
     }
 
-    int rank = 1;
+    int currentRank = 1;
     for (final lane in sortedLanes) {
-      final frame = _markedCrossingFrames[lane.laneNumber] ?? state.currentFrame;
-      final elapsed = ((frame - state.t0StartFrame) * 1000) ~/ state.fps;
-      final delta = elapsed - leaderElapsed;
+      final crossingFrame = _markedCrossingFrames[lane.laneNumber];
+      if (crossingFrame != null) {
+        final athleteElapsed = ((crossingFrame - state.t0StartFrame) * 1000) ~/ state.fps;
+        final deltaToLeader = athleteElapsed - leaderElapsed;
 
-      crossings.add(AthleteCrossingAnnotation(
-        laneNumber: lane.laneNumber,
-        bibNumber: lane.bibNumber,
-        athleteName: lane.participantName,
-        teamName: lane.teamName,
-        crossingFrame: frame,
-        elapsedMillis: elapsed,
-        deltaFromLeaderMillis: delta,
-        isTorsoAligned: _torsoAlignedConfirmations[lane.laneNumber] ?? false,
-        recommendedRank: rank,
-      ));
-      rank++;
+        crossings.add(AthleteCrossingAnnotation(
+          laneNumber: lane.laneNumber,
+          bibNumber: lane.bibNumber,
+          athleteName: lane.participantName,
+          teamName: lane.teamName,
+          crossingFrame: crossingFrame,
+          elapsedMillis: athleteElapsed,
+          deltaFromLeaderMillis: deltaToLeader,
+          isTorsoAligned: _torsoAlignedConfirmations[lane.laneNumber] ?? false,
+          recommendedRank: currentRank++,
+        ));
+      }
     }
 
     final evidence = EvidencePackage.createAndSeal(
@@ -150,23 +151,28 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: const Color(0xFF0F172A),
-        title: Text('${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber} Adjudication'),
+        title: Text(
+          '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber} Adjudication',
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+        ),
         actions: [
           // Sync uncertainty badge
           Container(
-            margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: TrueLapColors.emeraldVerified.withOpacity(0.2),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: TrueLapColors.emeraldVerified),
             ),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.sync, color: TrueLapColors.emeraldVerified, size: 16),
-                const SizedBox(width: 6),
+                const Icon(Icons.sync, color: TrueLapColors.emeraldVerified, size: 14),
+                const SizedBox(width: 4),
                 Text(
-                  'Sync Uncertainty: ±${widget.cameraSyncEngine.maxUncertaintyMillis.toStringAsFixed(1)}ms',
+                  '±${widget.cameraSyncEngine.maxUncertaintyMillis.toStringAsFixed(1)}ms',
                   style: const TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11),
                 ),
               ],
@@ -242,10 +248,10 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
 
                           // Timecode & Frame Telemetry HUD
                           Positioned(
-                            top: 12,
-                            left: 12,
+                            top: 10,
+                            left: 10,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
                                 color: Colors.black.withOpacity(0.85),
                                 borderRadius: BorderRadius.circular(8),
@@ -253,19 +259,28 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    'TIMECODE: ${state.timecode}',
-                                    style: TrueLapTheme.timingDisplay(fontSize: 18),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      'TIMECODE: ${state.timecode}',
+                                      style: TrueLapTheme.timingDisplay(fontSize: 16),
+                                    ),
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'FRAME: #${state.currentFrame} / ${state.totalFrames} | ${state.fps} FPS',
-                                    style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 12),
+                                    'FRAME: #${state.currentFrame}/${state.totalFrames} | ${state.fps} FPS',
+                                    style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 11),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    'CAM: ${primaryCam?.cameraName ?? 'Camera A'} (${primaryCam?.perspective.name ?? 'Side View'})',
-                                    style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11),
+                                    'CAM: ${primaryCam?.cameraName ?? 'Camera A'}',
+                                    style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 10),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),
@@ -296,17 +311,19 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                               ),
                             ),
                             Positioned(
-                              top: 12,
-                              left: 12,
+                              top: 10,
+                              left: 10,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(
                                   color: Colors.black.withOpacity(0.8),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   secondaryCam?.cameraName ?? 'Camera B: Frontal Bib View (60 FPS)',
-                                  style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12),
+                                  style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 11),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ),
@@ -321,90 +338,102 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
             // Motion Playback Controls Strip
             Container(
               color: const Color(0xFF1E293B),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  // Play/Pause
-                  IconButton(
-                    key: const Key('btn_play_pause'),
-                    icon: Icon(state.isPlaying ? Icons.pause_circle : Icons.play_circle, color: TrueLapColors.electricBlue, size: 36),
-                    onPressed: () {
-                      if (state.isPlaying) {
-                        _controller.pause();
-                      } else {
-                        _controller.play();
-                      }
-                    },
-                  ),
-                  IconButton(
-                    key: const Key('btn_restart'),
-                    icon: const Icon(Icons.restart_alt, color: Colors.white),
-                    tooltip: 'Restart to T0',
-                    onPressed: () => _controller.restart(),
-                  ),
-
-                  // Stepping controls
-                  IconButton(
-                    key: const Key('btn_step_back_10'),
-                    icon: const Icon(Icons.fast_rewind),
-                    tooltip: '-10 Frames',
-                    onPressed: () => _controller.stepFrame(-10),
-                  ),
-                  IconButton(
-                    key: const Key('btn_step_back_1'),
-                    icon: const Icon(Icons.arrow_left, size: 32),
-                    tooltip: '-1 Frame (Exact Step)',
-                    onPressed: () => _controller.stepFrame(-1),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.black,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF334155)),
-                    ),
-                    child: Text(
-                      '#${state.currentFrame}',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('btn_step_fwd_1'),
-                    icon: const Icon(Icons.arrow_right, size: 32),
-                    tooltip: '+1 Frame (Exact Step)',
-                    onPressed: () => _controller.stepFrame(1),
-                  ),
-                  IconButton(
-                    key: const Key('btn_step_fwd_10'),
-                    icon: const Icon(Icons.fast_forward),
-                    tooltip: '+10 Frames',
-                    onPressed: () => _controller.stepFrame(10),
-                  ),
-
-                  const SizedBox(width: 12),
-                  // Timeline scrubber
-                  Expanded(
-                    child: Slider(
-                      key: const Key('slider_scrubber'),
-                      value: state.currentFrame.toDouble(),
-                      min: 0,
-                      max: state.totalFrames.toDouble(),
-                      activeColor: TrueLapColors.electricBlue,
-                      inactiveColor: const Color(0xFF475569),
-                      onChanged: (val) {
-                        _controller.seekToFrame(val.round());
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Play/Pause
+                    IconButton(
+                      key: const Key('btn_play_pause'),
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(state.isPlaying ? Icons.pause_circle : Icons.play_circle, color: TrueLapColors.electricBlue, size: 30),
+                      onPressed: () {
+                        if (state.isPlaying) {
+                          _controller.pause();
+                        } else {
+                          _controller.play();
+                        }
                       },
                     ),
-                  ),
+                    IconButton(
+                      key: const Key('btn_restart'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.restart_alt, color: Colors.white, size: 20),
+                      tooltip: 'Restart to T0',
+                      onPressed: () => _controller.restart(),
+                    ),
 
-                  // Playback speed selector chips
-                  const Text('Speed:', style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12)),
-                  const SizedBox(width: 6),
-                  _buildSpeedChip(1.0, '1.0x'),
-                  _buildSpeedChip(0.5, '0.5x'),
-                  _buildSpeedChip(0.25, '0.25x'),
-                  _buildSpeedChip(0.1, '0.1x'),
-                ],
+                    // Stepping controls
+                    IconButton(
+                      key: const Key('btn_step_back_10'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.fast_rewind, size: 20),
+                      tooltip: '-10 Frames',
+                      onPressed: () => _controller.stepFrame(-10),
+                    ),
+                    IconButton(
+                      key: const Key('btn_step_back_1'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.arrow_left, size: 24),
+                      tooltip: '-1 Frame (Exact Step)',
+                      onPressed: () => _controller.stepFrame(-1),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF334155)),
+                      ),
+                      child: Text(
+                        '#${state.currentFrame}',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('btn_step_fwd_1'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.arrow_right, size: 24),
+                      tooltip: '+1 Frame (Exact Step)',
+                      onPressed: () => _controller.stepFrame(1),
+                    ),
+                    IconButton(
+                      key: const Key('btn_step_fwd_10'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.fast_forward, size: 20),
+                      tooltip: '+10 Frames',
+                      onPressed: () => _controller.stepFrame(10),
+                    ),
+
+                    const SizedBox(width: 8),
+                    // Timeline scrubber with fixed bounded width inside horizontal scroll
+                    SizedBox(
+                      width: 180,
+                      child: Slider(
+                        key: const Key('slider_scrubber'),
+                        value: state.currentFrame.toDouble().clamp(0, state.totalFrames.toDouble()),
+                        min: 0,
+                        max: state.totalFrames.toDouble(),
+                        activeColor: TrueLapColors.electricBlue,
+                        inactiveColor: const Color(0xFF475569),
+                        onChanged: (val) {
+                          _controller.seekToFrame(val.round());
+                        },
+                      ),
+                    ),
+
+                    const SizedBox(width: 8),
+                    // Playback speed selector chips
+                    const Text('Speed:', style: TextStyle(color: TrueLapColors.textMuted, fontSize: 11)),
+                    const SizedBox(width: 4),
+                    _buildSpeedChip(1.0, '1.0x'),
+                    _buildSpeedChip(0.5, '0.5x'),
+                    _buildSpeedChip(0.25, '0.25x'),
+                    _buildSpeedChip(0.1, '0.1x'),
+                  ],
+                ),
               ),
             ),
 
@@ -413,7 +442,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
               flex: 4,
               child: Container(
                 color: const Color(0xFF0F172A),
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 child: Row(
                   children: [
                     // Athlete Crossing Comparison Table
@@ -430,9 +459,10 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                   'ATHLETE CROSSINGS & TORSO ALIGNMENT',
                                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 0.8),
                                   overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
                               // Finish Rule dropdown
                               DropdownButton<SportFinishReferenceRule>(
                                 value: _selectedRule,
@@ -440,7 +470,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                 style: const TextStyle(color: Colors.white, fontSize: 11),
                                 underline: const SizedBox(),
                                 items: const [
-                                  DropdownMenuItem(value: SportFinishReferenceRule.athleticsTorsoPlane, child: Text('Athletics (WA Torso)')),
+                                  DropdownMenuItem(value: SportFinishReferenceRule.athleticsTorsoPlane, child: Text('Athletics (Torso)')),
                                   DropdownMenuItem(value: SportFinishReferenceRule.cyclingFrontWheelLeadingEdge, child: Text('Cycling (Wheel)')),
                                   DropdownMenuItem(value: SportFinishReferenceRule.skatingBladeTip, child: Text('Skating (Blade)')),
                                   DropdownMenuItem(value: SportFinishReferenceRule.swimmingTouchPad, child: Text('Swimming (Touchpad)')),
@@ -465,65 +495,83 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                       ),
                     ),
 
-                    const VerticalDivider(color: Color(0xFF334155), width: 24),
+                    const VerticalDivider(color: Color(0xFF334155), width: 16),
 
-                    // Judge Decision & Sign-off Panel
+                    // Judge Decision & Sign-off Panel (Scrollable to prevent bottom overflow)
                     Expanded(
                       flex: 4,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text(
-                            'ADJUDICATION & EVIDENCE SEAL',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 1.0),
-                          ),
-                          const SizedBox(height: 8),
-                          DropdownButtonFormField<AdjudicationOutcome>(
-                            key: const Key('dropdown_outcome'),
-                            value: _selectedOutcome,
-                            isExpanded: true,
-                            dropdownColor: const Color(0xFF1E293B),
-                            decoration: const InputDecoration(
-                              labelText: 'Adjudication Decision',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'ADJUDICATION & EVIDENCE SEAL',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 0.8),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            items: const [
-                              DropdownMenuItem(value: AdjudicationOutcome.closeFinishResolved, child: Text('Close Finish — Resolved by Photo')),
-                              DropdownMenuItem(value: AdjudicationOutcome.clearWinner, child: Text('Clear Separation')),
-                              DropdownMenuItem(value: AdjudicationOutcome.deadHeatTie, child: Text('Dead Heat Tie (Rule 167)')),
-                              DropdownMenuItem(value: AdjudicationOutcome.insufficientEvidence, child: Text('Insufficient Evidence')),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) setState(() => _selectedOutcome = val);
-                            },
-                          ),
-                          const SizedBox(height: 8),
-                          Expanded(
-                            child: TextField(
+                            const SizedBox(height: 6),
+                            DropdownButtonFormField<AdjudicationOutcome>(
+                              key: const Key('dropdown_outcome'),
+                              value: _selectedOutcome,
+                              isExpanded: true,
+                              dropdownColor: const Color(0xFF1E293B),
+                              decoration: const InputDecoration(
+                                labelText: 'Adjudication Decision',
+                                border: OutlineInputBorder(),
+                                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: AdjudicationOutcome.closeFinishResolved,
+                                  child: Text('Close Finish — Photo Resolved', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
+                                ),
+                                DropdownMenuItem(
+                                  value: AdjudicationOutcome.clearWinner,
+                                  child: Text('Clear Separation', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
+                                ),
+                                DropdownMenuItem(
+                                  value: AdjudicationOutcome.deadHeatTie,
+                                  child: Text('Dead Heat Tie (Rule 167)', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
+                                ),
+                                DropdownMenuItem(
+                                  value: AdjudicationOutcome.insufficientEvidence,
+                                  child: Text('Insufficient Evidence', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
+                                ),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) setState(() => _selectedOutcome = val);
+                              },
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
                               key: const Key('input_notes'),
                               controller: _notesController,
                               maxLines: 2,
-                              style: const TextStyle(fontSize: 12),
+                              style: const TextStyle(fontSize: 11),
                               decoration: const InputDecoration(
                                 labelText: 'Judge Observations & Comments',
                                 border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.all(10),
+                                contentPadding: EdgeInsets.all(8),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          ElevatedButton.icon(
-                            key: const Key('btn_seal_and_submit'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: TrueLapColors.emeraldVerified,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            const SizedBox(height: 8),
+                            ElevatedButton.icon(
+                              key: const Key('btn_seal_and_submit'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: TrueLapColors.emeraldVerified,
+                                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                              ),
+                              icon: const Icon(Icons.verified, color: Colors.white, size: 16),
+                              label: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('SUBMIT EVIDENCE TO REFEREE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
+                              ),
+                              onPressed: _generateAndSubmitEvidence,
                             ),
-                            icon: const Icon(Icons.verified, color: Colors.white),
-                            label: const Text('SUBMIT EVIDENCE TO REFEREE', style: TextStyle(fontWeight: FontWeight.w900)),
-                            onPressed: _generateAndSubmitEvidence,
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -542,7 +590,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       onTap: () => _controller.setPlaybackSpeed(speed),
       child: Container(
         margin: const EdgeInsets.only(left: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: BoxDecoration(
           color: isSelected ? TrueLapColors.electricBlue : const Color(0xFF334155),
           borderRadius: BorderRadius.circular(4),
@@ -551,7 +599,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
           label,
           style: TextStyle(
             color: isSelected ? Colors.white : TrueLapColors.textMuted,
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
           ),
         ),
@@ -570,7 +618,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       color: const Color(0xFF1E293B),
       margin: const EdgeInsets.only(bottom: 6),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Row(
           children: [
             CircleAvatar(
@@ -578,17 +626,29 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
               backgroundColor: TrueLapColors.electricBlue,
               child: Text('L${lane.laneNumber}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Expanded(
               flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('#${lane.bibNumber} — ${lane.participantName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  Text(lane.teamName, style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted)),
+                  Text(
+                    '#${lane.bibNumber} — ${lane.participantName}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    lane.teamName,
+                    style: const TextStyle(fontSize: 10, color: TrueLapColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
+            const SizedBox(width: 4),
             Expanded(
               flex: 2,
               child: Text(
@@ -596,18 +656,25 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                 style: TextStyle(
                   color: isMarked ? Colors.white : Colors.amber,
                   fontWeight: FontWeight.bold,
-                  fontSize: 12,
+                  fontSize: 11,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
+            const SizedBox(width: 4),
             ElevatedButton(
               key: Key('btn_mark_lane_${lane.laneNumber}'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isMarked ? const Color(0xFF334155) : TrueLapColors.electricBlue,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: const Size(60, 30),
               ),
               onPressed: () => _markCurrentFrameForLane(lane.laneNumber),
-              child: Text(isMarked ? 'Update f#' : 'Mark Crossing', style: const TextStyle(fontSize: 11)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(isMarked ? 'Update f#' : 'Mark Crossing', style: const TextStyle(fontSize: 10)),
+              ),
             ),
           ],
         ),
@@ -638,59 +705,103 @@ class _FinishCanvasPainter extends CustomPainter {
 
     // Draw track lanes
     for (int i = 0; i <= lanes.length; i++) {
-      canvas.drawLine(Offset(0, i * laneHeight), Offset(size.width, i * laneHeight), laneDividerPaint);
+      canvas.drawLine(
+        Offset(0, i * laneHeight),
+        Offset(size.width, i * laneHeight),
+        laneDividerPaint,
+      );
     }
 
-    // Draw Simulated Athletes moving across frame
+    // Draw finish line vertical plane
+    final finishX = size.width * hairlineX;
+    final finishPaint = Paint()
+      ..color = TrueLapColors.falseStartRed
+      ..strokeWidth = 2.0;
+
+    canvas.drawLine(Offset(finishX, 0), Offset(finishX, size.height), finishPaint);
+
+    // Render simulated athlete bodies approaching / crossing the finish line
     for (int i = 0; i < lanes.length; i++) {
       final lane = lanes[i];
-      // Simulated athlete X position based on frame
-      // Runners cross finish line around frame 1370 - 1375
-      final baseCrossingFrame = 1370 + (i * 2);
-      final progress = (currentFrame - (baseCrossingFrame - 60)) / 120.0;
-      final athleteX = (progress * size.width).clamp(0.0, size.width);
-      final athleteY = (i * laneHeight) + (laneHeight / 2);
+      final yCenter = (i + 0.5) * laneHeight;
 
-      final runnerPaint = Paint()
-        ..color = i == 0 ? Colors.green : i == 1 ? Colors.blue : Colors.amber;
+      // Simulated torso physics:
+      // Lane 3 crosses at frame 1370
+      // Lane 4 crosses at frame 1371
+      // Lane 2 crosses at frame 1372
+      final crossingTargetFrame = 1370 + (lane.laneNumber % 3);
+      final frameDiff = currentFrame - crossingTargetFrame;
 
-      // Draw torso point
-      canvas.drawCircle(Offset(athleteX, athleteY), 12, runnerPaint);
+      // Position along X relative to finish line
+      final xTorso = finishX + (frameDiff * 14.0);
 
-      // Label with bib
+      // Draw Athlete Torso
+      final torsoPaint = Paint()
+        ..color = (frameDiff >= 0) ? TrueLapColors.emeraldVerified : TrueLapColors.electricBlue
+        ..style = PaintingStyle.fill;
+
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(xTorso, yCenter), width: 36, height: laneHeight * 0.45),
+        torsoPaint,
+      );
+
+      // Torso leading edge line
+      final leadingEdgePaint = Paint()
+        ..color = Colors.white
+        ..strokeWidth = 2.0;
+      canvas.drawLine(
+        Offset(xTorso + 18, yCenter - laneHeight * 0.22),
+        Offset(xTorso + 18, yCenter + laneHeight * 0.22),
+        leadingEdgePaint,
+      );
+
+      // Bib Number Label
+      final textSpan = TextSpan(
+        text: '#${lane.bibNumber}',
+        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+      );
       final textPainter = TextPainter(
-        text: TextSpan(
-          text: '#${lane.bibNumber}',
-          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-        ),
+        text: textSpan,
         textDirection: TextDirection.ltr,
       )..layout();
-      textPainter.paint(canvas, Offset(athleteX - 10, athleteY - 6));
+      textPainter.paint(canvas, Offset(xTorso - 12, yCenter - 7));
     }
   }
 
   @override
   bool shouldRepaint(covariant _FinishCanvasPainter oldDelegate) =>
-      oldDelegate.currentFrame != currentFrame || oldDelegate.hairlineX != hairlineX;
+      oldDelegate.currentFrame != currentFrame ||
+      oldDelegate.hairlineX != hairlineX ||
+      oldDelegate.lanes != lanes;
 }
 
 class _SecondaryCameraPainter extends CustomPainter {
   final int currentFrame;
   final String cameraName;
 
-  _SecondaryCameraPainter({required this.currentFrame, required this.cameraName});
+  _SecondaryCameraPainter({
+    required this.currentFrame,
+    required this.cameraName,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF1E293B)
-      ..style = PaintingStyle.fill;
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), paint);
+    // Draw frontal perspective lane runners
+    final bgPaint = Paint()..color = const Color(0xFF131B2E);
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), bgPaint);
 
     final linePaint = Paint()
-      ..color = const Color(0xFF475569)
-      ..strokeWidth = 2.0;
-    canvas.drawLine(Offset(0, size.height / 2), Offset(size.width, size.height / 2), linePaint);
+      ..color = const Color(0xFF334155)
+      ..strokeWidth = 1.0;
+
+    for (int i = 0; i < 5; i++) {
+      final y = size.height * (0.2 + i * 0.15);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+
+    final athletePaint = Paint()..color = TrueLapColors.cyanAccent;
+    canvas.drawCircle(Offset(size.width * 0.45, size.height * 0.5), 18, athletePaint);
+    canvas.drawCircle(Offset(size.width * 0.55, size.height * 0.52), 18, athletePaint);
   }
 
   @override
