@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 enum UserRole {
   superAdmin,
@@ -105,6 +106,59 @@ class FirebaseAuthService {
       return credential;
     } on FirebaseAuthException catch (e) {
       debugPrint('TrueLap Auth Error: ${e.code} - ${e.message}');
+      rethrow;
+    }
+  }
+
+  /// Sign in with Google
+  Future<UserCredential?> signInWithGoogle() async {
+    final auth = _auth;
+    if (auth == null) {
+      debugPrint('Firebase Auth unavailable (offline/uninitialized).');
+      return null;
+    }
+
+    try {
+      if (kIsWeb) {
+        final GoogleAuthProvider googleProvider = GoogleAuthProvider();
+        googleProvider.addScope('email');
+        googleProvider.addScope('profile');
+        return await auth.signInWithPopup(googleProvider);
+      } else {
+        final GoogleSignIn googleSignIn = GoogleSignIn(
+          serverClientId: '855061052413-dn1alo2kb8kmeki6g46hm07096h6mfa8.apps.googleusercontent.com',
+        );
+        final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
+        if (googleUser == null) {
+          // User canceled the sign-in flow
+          return null;
+        }
+
+        final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+        final OAuthCredential credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+
+        final userCred = await auth.signInWithCredential(credential);
+        final user = userCred.user;
+        if (user != null) {
+          final firestore = _firestore;
+          if (firestore != null) {
+            await firestore.collection('users').doc(user.uid).set({
+              'uid': user.uid,
+              'email': user.email ?? '',
+              'displayName': user.displayName ?? '',
+              'photoUrl': user.photoURL,
+              'role': UserRole.referee.name,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          }
+        }
+        return userCred;
+      }
+    } catch (e) {
+      debugPrint('TrueLap Google Sign-In Error: $e');
       rethrow;
     }
   }

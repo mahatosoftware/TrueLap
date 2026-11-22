@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/services/firebase_auth_service.dart';
 import 'package:truelap/core/services/firestore_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/auth/auth_dialog.dart';
+import 'package:truelap/features/auth/login_screen.dart';
 import 'package:truelap/features/camera_evidence/camera_recording_service.dart';
 import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
 import 'package:truelap/features/devices/device_hub_screen.dart';
@@ -15,7 +17,14 @@ import 'package:truelap/features/starter/starter_screen.dart';
 import 'package:truelap/features/timing/timing_engine.dart';
 
 class TrueLapApp extends StatelessWidget {
-  const TrueLapApp({super.key});
+  final FirebaseAuthService? authService;
+  final bool initialUserAuthenticated;
+
+  const TrueLapApp({
+    super.key,
+    this.authService,
+    this.initialUserAuthenticated = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -23,13 +32,95 @@ class TrueLapApp extends StatelessWidget {
       title: 'TrueLap',
       debugShowCheckedModeBanner: false,
       theme: TrueLapTheme.darkTheme,
-      home: const TrueLapHomeScreen(),
+      home: AuthGate(
+        authService: authService,
+        initialUserAuthenticated: initialUserAuthenticated,
+      ),
+    );
+  }
+}
+
+class AuthGate extends StatefulWidget {
+  final FirebaseAuthService? authService;
+  final bool initialUserAuthenticated;
+
+  const AuthGate({
+    super.key,
+    this.authService,
+    this.initialUserAuthenticated = false,
+  });
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  late final FirebaseAuthService _authService;
+  bool _mockAuthenticated = false;
+  StreamSubscription<dynamic>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _authService = widget.authService ?? FirebaseAuthService();
+    _mockAuthenticated = widget.initialUserAuthenticated;
+
+    _sub = _authService.authStateChanges.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  bool get _isAuthenticated {
+    if (_mockAuthenticated) return true;
+    return _authService.currentUser != null;
+  }
+
+  void _onLoginSuccess() {
+    setState(() {
+      _mockAuthenticated = true;
+    });
+  }
+
+  void _onSignOut() async {
+    await _authService.signOut();
+    if (mounted) {
+      setState(() {
+        _mockAuthenticated = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isAuthenticated) {
+      return LoginScreen(
+        authService: _authService,
+        onLoginSuccess: _onLoginSuccess,
+      );
+    }
+
+    return TrueLapHomeScreen(
+      authService: _authService,
+      onSignOut: _onSignOut,
     );
   }
 }
 
 class TrueLapHomeScreen extends StatefulWidget {
-  const TrueLapHomeScreen({super.key});
+  final FirebaseAuthService? authService;
+  final VoidCallback? onSignOut;
+
+  const TrueLapHomeScreen({
+    super.key,
+    this.authService,
+    this.onSignOut,
+  });
 
   @override
   State<TrueLapHomeScreen> createState() => _TrueLapHomeScreenState();
@@ -51,7 +142,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   void initState() {
     super.initState();
 
-    _authService = FirebaseAuthService();
+    _authService = widget.authService ?? FirebaseAuthService();
     _firestoreService = FirestoreService();
     _authService.authStateChanges.listen((_) {
       if (mounted) setState(() {});
@@ -124,6 +215,52 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       const RankedAthlete(rank: 4, laneNumber: 5, bibNumber: '104', participantName: 'Aditya Verma', teamName: 'Yellow House', elapsedMillis: 11620, formattedTime: '11.620', points: 3),
       const RankedAthlete(rank: 5, laneNumber: 6, bibNumber: '105', participantName: 'Kabir Khan', teamName: 'Green House', elapsedMillis: 11840, formattedTime: '11.840', points: 1),
     ];
+  }
+
+  void _confirmSignOut(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: TrueLapColors.darkSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: TrueLapColors.cardBorder),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.logout, color: TrueLapColors.falseStartRed, size: 22),
+            SizedBox(width: 10),
+            Text('Sign Out', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+          ],
+        ),
+        content: const Text(
+          'Are you sure you want to sign out of TrueLap? You will be returned to the login screen.',
+          style: TextStyle(color: TrueLapColors.textWhite, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel', style: TextStyle(color: TrueLapColors.textMuted)),
+          ),
+          ElevatedButton(
+            key: const Key('btn_confirm_logout'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.falseStartRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              if (widget.onSignOut != null) {
+                widget.onSignOut!();
+              } else {
+                _authService.signOut();
+              }
+            },
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _openStarterConsole() {
@@ -290,6 +427,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 ],
               ),
             ),
+          ),
+          IconButton(
+            key: const Key('btn_logout'),
+            icon: const Icon(Icons.logout, color: TrueLapColors.falseStartRed, size: 20),
+            tooltip: 'Sign Out',
+            onPressed: () => _confirmSignOut(context),
           ),
         ],
       ),

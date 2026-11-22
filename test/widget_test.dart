@@ -10,7 +10,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const TrueLapApp());
+    await tester.pumpWidget(const TrueLapApp(initialUserAuthenticated: true));
 
     // Verify App Bar Branding & Event title
     expect(find.text('TrueLap'), findsOneWidget);
