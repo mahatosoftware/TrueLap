@@ -1,0 +1,563 @@
+import 'package:flutter/material.dart';
+import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/features/camera_evidence/camera_recording_service.dart';
+import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
+import 'package:truelap/features/devices/device_hub_screen.dart';
+import 'package:truelap/features/photo_finish/finish_line_workspace_screen.dart';
+import 'package:truelap/features/reports/certificate_generator.dart';
+import 'package:truelap/features/scoreboard/scoreboard_tv_screen.dart';
+import 'package:truelap/features/starter/starter_screen.dart';
+
+class TrueLapApp extends StatelessWidget {
+  const TrueLapApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'TrueLap',
+      debugShowCheckedModeBanner: false,
+      theme: TrueLapTheme.darkTheme,
+      home: const TrueLapHomeScreen(),
+    );
+  }
+}
+
+class TrueLapHomeScreen extends StatefulWidget {
+  const TrueLapHomeScreen({super.key});
+
+  @override
+  State<TrueLapHomeScreen> createState() => _TrueLapHomeScreenState();
+}
+
+class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
+  int _selectedTabIndex = 0;
+
+  // Active Competition Fixture Data
+  late Event _currentEvent;
+  late Race _currentRace;
+  late Heat _currentHeat;
+  late MultiCameraSyncEngine _cameraSyncEngine;
+  late List<RankedAthlete> _currentRankings;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _currentEvent = Event(
+      id: 'evt_state_2026',
+      orgId: 'org_st_jude',
+      name: 'St. Jude Annual Athletics Championship 2026',
+      venue: 'Main Synthetic Track & Field',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 2)),
+    );
+
+    _currentRace = const Race(
+      id: 'race_boys_100m_final',
+      eventId: 'evt_state_2026',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m Final',
+      distanceMeters: 100,
+      state: RaceLifecycleState.ready,
+    );
+
+    _currentHeat = const Heat(
+      id: 'heat_100m_01',
+      raceId: 'race_boys_100m_final',
+      heatNumber: 1,
+      lanes: [
+        Lane(laneNumber: 3, participantId: 'p_1', participantName: 'Aryan Sharma', bibNumber: '101', teamName: 'Green House'),
+        Lane(laneNumber: 4, participantId: 'p_2', participantName: 'Dev Patel', bibNumber: '102', teamName: 'Blue House'),
+        Lane(laneNumber: 2, participantId: 'p_3', participantName: 'Rohan Gupta', bibNumber: '103', teamName: 'Red House'),
+        Lane(laneNumber: 5, participantId: 'p_4', participantName: 'Aditya Verma', bibNumber: '104', teamName: 'Yellow House'),
+        Lane(laneNumber: 6, participantId: 'p_5', participantName: 'Kabir Khan', bibNumber: '105', teamName: 'Green House'),
+        Lane(laneNumber: 1, participantId: 'p_6', participantName: 'Vihaan Joshi', bibNumber: '106', teamName: 'Blue House'),
+        Lane(laneNumber: 7, participantId: 'p_7', participantName: 'Arjun Reddy', bibNumber: '107', teamName: 'Red House'),
+        Lane(laneNumber: 8, participantId: 'p_8', participantName: 'Reyansh Roy', bibNumber: '108', teamName: 'Yellow House'),
+      ],
+    );
+
+    _cameraSyncEngine = MultiCameraSyncEngine();
+    _cameraSyncEngine.registerCamera(const SynchronizedCameraStream(
+      cameraId: 'cam_a_side',
+      cameraName: 'Camera A: In-Line Finish (120 FPS)',
+      perspective: CameraPerspective.finishLineSide,
+      fps: 120,
+      resolution: '1080p',
+      localVideoPath: '/storage/cam_a.mp4',
+      t0StartMicros: 0,
+      clockOffsetMicros: 0,
+      syncUncertaintyMillis: 0.8,
+    ));
+
+    _cameraSyncEngine.registerCamera(const SynchronizedCameraStream(
+      cameraId: 'cam_b_front',
+      cameraName: 'Camera B: Frontal Bib View (60 FPS)',
+      perspective: CameraPerspective.finishLineFrontal,
+      fps: 60,
+      resolution: '1080p',
+      localVideoPath: '/storage/cam_b.mp4',
+      t0StartMicros: 0,
+      clockOffsetMicros: 500,
+      syncUncertaintyMillis: 1.2,
+    ));
+
+    _currentRankings = [
+      const RankedAthlete(rank: 1, laneNumber: 3, bibNumber: '101', participantName: 'Aryan Sharma', teamName: 'Green House', elapsedMillis: 11416, formattedTime: '11.416', points: 10),
+      const RankedAthlete(rank: 2, laneNumber: 4, bibNumber: '102', participantName: 'Dev Patel', teamName: 'Blue House', elapsedMillis: 11425, formattedTime: '11.425', points: 7),
+      const RankedAthlete(rank: 3, laneNumber: 2, bibNumber: '103', participantName: 'Rohan Gupta', teamName: 'Red House', elapsedMillis: 11433, formattedTime: '11.433', points: 5),
+      const RankedAthlete(rank: 4, laneNumber: 5, bibNumber: '104', participantName: 'Aditya Verma', teamName: 'Yellow House', elapsedMillis: 11620, formattedTime: '11.620', points: 3),
+      const RankedAthlete(rank: 5, laneNumber: 6, bibNumber: '105', participantName: 'Kabir Khan', teamName: 'Green House', elapsedMillis: 11840, formattedTime: '11.840', points: 1),
+    ];
+  }
+
+  void _openStarterConsole() {
+    Navigator.of(context).push(
+      MaterialBarPageRoute(
+        builder: (_) => StarterScreen(
+          race: _currentRace,
+          heat: _currentHeat,
+          onStartTriggered: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Start Gun Triggered! T0 Locked across all devices.')),
+            );
+          },
+          onFalseStartAborted: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('False Start Recall Dispatched! Siren Sounded.')),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openDeviceHub() {
+    Navigator.of(context).push(
+      MaterialBarPageRoute(
+        builder: (_) => DeviceHubScreen(
+          sessionPin: '482910',
+          onProceedToStarter: () {
+            Navigator.of(context).pop();
+            _openStarterConsole();
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openPhotoFinish() {
+    Navigator.of(context).push(
+      MaterialBarPageRoute(
+        builder: (_) => FinishLineWorkspaceScreen(
+          event: _currentEvent,
+          race: _currentRace,
+          heat: _currentHeat,
+          cameraSyncEngine: _cameraSyncEngine,
+          onAdjudicationSubmitted: (evidence) {
+            Navigator.of(context).pop();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Official Adjudication Sealed! Hash: ${evidence.evidencePackageHash.substring(0, 16)}...')),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openScoreboard() {
+    Navigator.of(context).push(
+      MaterialBarPageRoute(
+        builder: (_) => ScoreboardTvScreen(
+          event: _currentEvent,
+          race: _currentRace,
+          heat: _currentHeat,
+          rankings: _currentRankings,
+          isOfficial: true,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: Padding(
+          padding: const EdgeInsets.all(8.0),
+          child: Image.asset(
+            'assets/icons/launcher_icon.png',
+            fit: BoxFit.contain,
+          ),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Text('TrueLap', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19, letterSpacing: 0.5)),
+                SizedBox(width: 8),
+                Text('PRO', style: TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 11)),
+              ],
+            ),
+            Text(
+              _currentEvent.name,
+              style: const TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+        actions: [
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: TrueLapColors.emeraldVerified.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: TrueLapColors.emeraldVerified, width: 1),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.bolt, color: TrueLapColors.emeraldVerified, size: 14),
+                SizedBox(width: 4),
+                Text('Sync: ±0.8ms', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
+              ],
+            ),
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _selectedTabIndex,
+        children: [
+          _buildDashboardTab(),
+          _buildRaceOperationsTab(),
+          _buildAthletesTab(),
+          _buildChampionshipTab(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTabIndex,
+        onDestinationSelected: (index) => setState(() => _selectedTabIndex = index),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard, color: TrueLapColors.electricBlue),
+            label: 'Dashboard',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.sports_outlined),
+            selectedIcon: Icon(Icons.sports, color: TrueLapColors.electricBlue),
+            label: 'Race Ops',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.people_alt_outlined),
+            selectedIcon: Icon(Icons.people_alt, color: TrueLapColors.electricBlue),
+            label: 'Athletes',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.emoji_events_outlined),
+            selectedIcon: Icon(Icons.emoji_events, color: TrueLapColors.electricBlue),
+            label: 'Championship',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDashboardTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Current Race Status Hero Card
+          Card(
+            color: TrueLapColors.darkCard,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: TrueLapColors.amberWarning.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text('RACE READY — CALL ON TRACK', style: TextStyle(color: TrueLapColors.amberWarning, fontWeight: FontWeight.bold, fontSize: 11)),
+                      ),
+                      const Text('Heat 1 of 1', style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${_currentRace.category} — ${_currentRace.discipline}',
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    '8 Athletes Checked-In • Lanes 1-8 Assigned • Preferred Seeding Applied',
+                    style: TextStyle(fontSize: 13, color: TrueLapColors.textMuted),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          key: const Key('home_btn_starter'),
+                          style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.electricBlue),
+                          icon: const Icon(Icons.timer),
+                          label: const Text('STARTER CONSOLE'),
+                          onPressed: _openStarterConsole,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          key: const Key('home_btn_photo_finish'),
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF334155)),
+                          icon: const Icon(Icons.camera),
+                          label: const Text('PHOTO-FINISH'),
+                          onPressed: _openPhotoFinish,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Operational Modules Grid
+          const Text(
+            'RACE MANAGEMENT MODULES',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 1.0),
+          ),
+          const SizedBox(height: 10),
+
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 1.35,
+            children: [
+              _buildModuleCard(
+                key: const Key('card_device_hub'),
+                icon: Icons.hub,
+                title: 'Device Hub',
+                subtitle: 'PIN: 482910 • 4 Devices',
+                color: TrueLapColors.electricBlue,
+                onTap: _openDeviceHub,
+              ),
+              _buildModuleCard(
+                key: const Key('card_starter_screen'),
+                icon: Icons.sports_score,
+                title: 'Starter Gun',
+                subtitle: 'Acoustic / Strobe Trigger',
+                color: TrueLapColors.emeraldVerified,
+                onTap: _openStarterConsole,
+              ),
+              _buildModuleCard(
+                key: const Key('card_photo_finish_screen'),
+                icon: Icons.slow_motion_video,
+                title: 'Adjudication',
+                subtitle: '120 FPS Hairline Review',
+                color: TrueLapColors.cyanAccent,
+                onTap: _openPhotoFinish,
+              ),
+              _buildModuleCard(
+                key: const Key('card_scoreboard_tv'),
+                icon: Icons.tv,
+                title: 'Scoreboard TV',
+                subtitle: '16:9 Landscape Podium',
+                color: TrueLapColors.amberWarning,
+                onTap: _openScoreboard,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRaceOperationsTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(backgroundColor: TrueLapColors.electricBlue, child: Icon(Icons.hub, color: Colors.white)),
+            title: const Text('Multi-Device Hub & Clock Synchronization', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Pair Starter phone, finish camera, scoreboard and judge tablet'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openDeviceHub,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(backgroundColor: TrueLapColors.emeraldVerified, child: Icon(Icons.timer, color: Colors.white)),
+            title: const Text('Outdoor Starter Console', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Marks, Set, Start gun strobe, False-start recall alarm'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openStarterConsole,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(backgroundColor: TrueLapColors.cyanAccent, child: Icon(Icons.camera_indoor, color: Colors.black)),
+            title: const Text('Photo-Finish Workspace', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Frame-by-frame 120 FPS scrubber, torso alignment, evidence seal'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openPhotoFinish,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(backgroundColor: TrueLapColors.amberWarning, child: Icon(Icons.tv, color: Colors.white)),
+            title: const Text('Live TV Scoreboard Display', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Large-screen stadium mode with real-time running clock and podium'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openScoreboard,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAthletesTab() {
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _currentHeat.lanes.length,
+      itemBuilder: (context, index) {
+        final lane = _currentHeat.lanes[index];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: const Color(0xFF334155),
+              child: Text('L${lane.laneNumber}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+            ),
+            title: Text('#${lane.bibNumber} — ${lane.participantName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${lane.teamName} • Seed: 11.45s'),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: TrueLapColors.emeraldVerified.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text('CHECKED-IN', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildChampionshipTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('HOUSE CHAMPIONSHIP STANDINGS', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 1.0)),
+          const SizedBox(height: 10),
+          _buildHouseRankCard('1st Place', 'Green House', '58 Points', TrueLapColors.goldMedal),
+          _buildHouseRankCard('2nd Place', 'Blue House', '47 Points', TrueLapColors.silverMedal),
+          _buildHouseRankCard('3rd Place', 'Red House', '39 Points', TrueLapColors.bronzeMedal),
+          _buildHouseRankCard('4th Place', 'Yellow House', '28 Points', Colors.white),
+
+          const SizedBox(height: 24),
+          ElevatedButton.icon(
+            key: const Key('btn_generate_winner_cert'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.electricBlue,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+            ),
+            icon: const Icon(Icons.picture_as_pdf),
+            label: const Text('GENERATE WINNER CERTIFICATES (PDF)', style: TextStyle(fontWeight: FontWeight.bold)),
+            onPressed: () async {
+              final winner = _currentRankings.first;
+              final pdfBytes = await CertificateGenerator.generateAthleteCertificate(
+                event: _currentEvent,
+                race: _currentRace,
+                athlete: winner,
+                refereeName: 'Col. Rajesh Nair',
+                refereeSignatureHash: 'a89cbf419082dafe01283948572018a',
+              );
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Generated ${pdfBytes.length} bytes PDF Certificate for ${winner.participantName}!')),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHouseRankCard(String rank, String houseName, String points, Color accentColor) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: Text(rank, style: TextStyle(fontWeight: FontWeight.bold, color: accentColor, fontSize: 16)),
+        title: Text(houseName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        trailing: Text(points, style: const TextStyle(fontWeight: FontWeight.bold, color: TrueLapColors.emeraldVerified, fontSize: 16)),
+      ),
+    );
+  }
+
+  Widget _buildModuleCard({
+    required Key key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Card(
+      key: key,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: color.withOpacity(0.15),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted), overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MaterialBarPageRoute<T> extends MaterialPageRoute<T> {
+  MaterialBarPageRoute({required super.builder});
+}

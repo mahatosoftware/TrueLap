@@ -1,30 +1,48 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:truelap/main.dart';
+import 'package:truelap/app/truelap_app.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('TrueLap app launches into TrueLap Dashboard and navigates modules', (tester) async {
+    // Landscape tablet viewport
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(const TrueLapApp());
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    // Verify App Bar Branding & Event title
+    expect(find.text('TrueLap'), findsOneWidget);
+    expect(find.text('PRO'), findsOneWidget);
+    expect(find.textContaining('St. Jude Annual Athletics Championship 2026'), findsOneWidget);
+    expect(find.textContaining('Sync: ±0.8ms'), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // Verify Dashboard Race Card
+    expect(find.text('Boys U-16 — 100m Final'), findsOneWidget);
+
+    // Verify Module Cards
+    expect(find.byKey(const Key('card_device_hub')), findsOneWidget);
+    expect(find.byKey(const Key('card_starter_screen')), findsOneWidget);
+    expect(find.byKey(const Key('card_photo_finish_screen')), findsOneWidget);
+    expect(find.byKey(const Key('card_scoreboard_tv')), findsOneWidget);
+
+    // Open Device Hub
+    await tester.tap(find.byKey(const Key('card_device_hub')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TrueLap Device Hub'), findsOneWidget);
+    expect(find.text('482910'), findsOneWidget);
+
+    // Go back to Home
+    Navigator.of(tester.element(find.text('TrueLap Device Hub'))).pop();
+    await tester.pumpAndSettle();
+
+    // Open Starter Console
+    await tester.tap(find.byKey(const Key('home_btn_starter')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+    expect(find.byKey(const Key('btn_marks')), findsOneWidget);
   });
 }
