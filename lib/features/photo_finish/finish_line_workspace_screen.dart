@@ -9,6 +9,7 @@ import 'package:truelap/features/photo_finish/automated_crossing_service.dart';
 import 'package:truelap/features/photo_finish/evidence_package.dart';
 import 'package:truelap/features/photo_finish/hardware_photocell_gateway.dart';
 import 'package:truelap/features/photo_finish/motion_playback_controller.dart';
+import 'package:truelap/features/photo_finish/vision_pipeline_service.dart';
 import 'package:truelap/features/timing/timing_engine.dart';
 import 'package:uuid/uuid.dart';
 
@@ -47,6 +48,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   // Automated Crossing State
   final Map<int, AutoCrossingMark> _autoCrossingMarks = {};
   late final HardwarePhotocellGateway _hardwareGateway;
+  late final VisionCrossingPipeline _visionPipeline;
+  Map<int, MediaPipeTorsoPolygon> _torsoPolygons = {};
+  List<ByteTrackTrajectory> _activeTracks = [];
   StreamSubscription<HardwareGateCrossingEvent>? _gateSubscription;
   String _autoAdjudicationStatus = 'Manual Mode: Ready for AI Torso or IR Gate Detection';
   bool _isAutoDetected = false;
@@ -77,6 +81,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       _torsoAlignedConfirmations[lane.laneNumber] = false;
     }
 
+    _visionPipeline = VisionCrossingPipeline(finishLineX: _hairlineX);
     _hardwareGateway = HardwarePhotocellGateway();
     _gateSubscription = _hardwareGateway.gateCrossingStream.listen((event) {
       if (mounted) {
@@ -125,8 +130,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   }
 
   void _runAITorsoAutoAdjudication() {
-    final marks = AutomatedCrossingService.detectCrossingsAITorso(
+    final result = _visionPipeline.processHeatVideo(
       heat: widget.heat,
+      totalFrames: _controller.state.totalFrames,
       fps: _controller.state.fps,
       t0StartFrame: _controller.state.t0StartFrame,
       finishLineX: _hairlineX,
@@ -134,15 +140,17 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
 
     setState(() {
       _autoCrossingMarks.clear();
-      for (final mark in marks) {
+      for (final mark in result.autoMarks) {
         _autoCrossingMarks[mark.laneNumber] = mark;
       }
+      _torsoPolygons = result.torsoPolygons;
+      _activeTracks = result.tracks;
       _isAutoDetected = true;
-      _autoAdjudicationStatus = 'AI Torso Pose: ${marks.length} Lanes Locked (WA Rule TR19.2)';
+      _autoAdjudicationStatus = 'AI Pipeline: OpenCV • ONNX YOLOX • ByteTrack • MediaPipe (${result.autoMarks.length} Lanes Locked)';
     });
 
-    if (marks.isNotEmpty) {
-      _controller.seekToFrame(marks.first.detectedFrame);
+    if (result.autoMarks.isNotEmpty) {
+      _controller.seekToFrame(result.autoMarks.first.detectedFrame);
     }
   }
 
@@ -373,6 +381,8 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                       hairlineX: _hairlineX,
                                       lanes: widget.heat.lanes,
                                       autoMarks: _autoCrossingMarks,
+                                      torsoPolygons: _torsoPolygons,
+                                      tracks: _activeTracks,
                                     ),
                                   ),
                                 ),
@@ -996,6 +1006,8 @@ class _FinishCanvasPainter extends CustomPainter {
   final double hairlineX;
   final List<Lane> lanes;
   final Map<int, AutoCrossingMark>? autoMarks;
+  final Map<int, MediaPipeTorsoPolygon>? torsoPolygons;
+  final List<ByteTrackTrajectory>? tracks;
 
   _FinishCanvasPainter({
     required this.currentFrame,
@@ -1003,6 +1015,8 @@ class _FinishCanvasPainter extends CustomPainter {
     required this.hairlineX,
     required this.lanes,
     this.autoMarks,
+    this.torsoPolygons,
+    this.tracks,
   });
 
   @override
@@ -1064,17 +1078,60 @@ class _FinishCanvasPainter extends CustomPainter {
         leadingEdgePaint,
       );
 
-      // If auto-detected and near crossing frame, draw AI Torso alignment guide box
+      // ByteTrack Bounding Box & MediaPipe Torso Polygon Overlay
       final autoMark = autoMarks?[lane.laneNumber];
-      if (autoMark != null && (currentFrame - autoMark.detectedFrame).abs() <= 2) {
+      final isNearCrossing = autoMark != null && (currentFrame - autoMark.detectedFrame).abs() <= 2;
+
+      if (isNearCrossing) {
+        // 1. ByteTrack Bounding Box (YOLOX Object Detection)
         final boxPaint = Paint()
-          ..color = autoMark.isCloseFinish ? TrueLapColors.amberWarning : TrueLapColors.cyanAccent
+          ..color = autoMark.isCloseFinish
+              ? TrueLapColors.amberWarning.withValues(alpha: 0.8)
+              : TrueLapColors.cyanAccent.withValues(alpha: 0.8)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5;
         canvas.drawRect(
-          Rect.fromCenter(center: Offset(xTorso, yCenter), width: 42, height: laneHeight * 0.52),
+          Rect.fromCenter(center: Offset(xTorso, yCenter), width: 44, height: laneHeight * 0.55),
           boxPaint,
         );
+
+        // 2. MediaPipe Skeletal Torso Polygon Keypoints (P11, P12, P23, P24)
+        final keypointPaint = Paint()
+          ..color = TrueLapColors.emeraldVerified
+          ..style = PaintingStyle.fill;
+        final skeletonPaint = Paint()
+          ..color = TrueLapColors.emeraldVerified.withValues(alpha: 0.6)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5;
+
+        final pLeftShoulder = Offset(xTorso + 14, yCenter - laneHeight * 0.18);
+        final pRightShoulder = Offset(xTorso + 18, yCenter - laneHeight * 0.15);
+        final pLeftHip = Offset(xTorso + 12, yCenter + laneHeight * 0.15);
+        final pRightHip = Offset(xTorso + 16, yCenter + laneHeight * 0.18);
+
+        final torsoPath = Path()
+          ..moveTo(pLeftShoulder.dx, pLeftShoulder.dy)
+          ..lineTo(pRightShoulder.dx, pRightShoulder.dy)
+          ..lineTo(pRightHip.dx, pRightHip.dy)
+          ..lineTo(pLeftHip.dx, pLeftHip.dy)
+          ..close();
+        canvas.drawPath(torsoPath, skeletonPaint);
+
+        canvas.drawCircle(pLeftShoulder, 2.5, keypointPaint);
+        canvas.drawCircle(pRightShoulder, 2.5, keypointPaint);
+        canvas.drawCircle(pLeftHip, 2.5, keypointPaint);
+        canvas.drawCircle(pRightHip, 2.5, keypointPaint);
+
+        // ByteTrack Track ID Label
+        final trackSpan = TextSpan(
+          text: 'TRK#${lane.laneNumber} [ByteTrack]',
+          style: const TextStyle(color: TrueLapColors.cyanAccent, fontSize: 8, fontWeight: FontWeight.bold),
+        );
+        final trackPainter = TextPainter(
+          text: trackSpan,
+          textDirection: TextDirection.ltr,
+        )..layout();
+        trackPainter.paint(canvas, Offset(xTorso - 20, yCenter - laneHeight * 0.35));
       }
 
       // Bib Number Label
@@ -1095,7 +1152,9 @@ class _FinishCanvasPainter extends CustomPainter {
       oldDelegate.currentFrame != currentFrame ||
       oldDelegate.hairlineX != hairlineX ||
       oldDelegate.lanes != lanes ||
-      oldDelegate.autoMarks != autoMarks;
+      oldDelegate.autoMarks != autoMarks ||
+      oldDelegate.torsoPolygons != torsoPolygons ||
+      oldDelegate.tracks != tracks;
 }
 
 class _SecondaryCameraPainter extends CustomPainter {

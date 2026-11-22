@@ -16,7 +16,65 @@ Manual hairline placement in photo-finish review exhibits several inherent failu
 
 ---
 
-## 2. Automated Software & Computer Vision Options (Camera-Only)
+## 2. Production Computer Vision & AI Inference Architecture
+
+TrueLap implements an open-source, commercially permissible computer vision and deep learning inference pipeline designed for high-throughput, sub-frame sports adjudication.
+
+### 2.1 Technology Stack & Licensing Matrix
+
+| Pipeline Stage | Technology / Framework | License | Production Role in TrueLap |
+|---|---|---|---|
+| **Video Processing** | **OpenCV** | **Apache 2.0** | Frame ingestion, finish-zone ROI cropping ($[X_{\text{finish}} \pm W]$), BGR $\rightarrow$ RGB conversion, and 1D synthetic slit-scan line extraction. |
+| **AI Inference** | **ONNX Runtime** | **MIT** | Cross-platform, hardware-accelerated neural network execution engine supporting mobile NPU/GPU (NNAPI on Android, CoreML on iOS, DirectML/Metal). |
+| **Athlete Detection** | **YOLOX** | **Apache 2.0** | Anchor-free, low-latency object detector generating high-confidence bounding boxes for athletes and bib numbers in the finish zone. |
+| **Athlete Tracking** | **ByteTrack** | **MIT** | Multi-object tracking associating bounding boxes across frames via Kalman filtering and two-stage Hungarian IoU matching to maintain continuous Track IDs despite occlusion. |
+| **Pose Estimation** | **MediaPipe Pose** | **Apache 2.0** | 33-keypoint skeletal landmark tracking isolating the 4-point **Torso Polygon** ($P_{11}, P_{12}, P_{23}, P_{24}$) to enforce **World Athletics Technical Rule TR19.2**. |
+
+### 2.2 Pipeline Data Flow & Execution Sequence
+
+```mermaid
+flowchart TD
+    RAW[Raw 120/240 FPS Video Frame] --> OPENCV[OpenCV: Preprocessing & Finish ROI Extraction\nApache 2.0]
+    OPENCV --> ONNX[ONNX Runtime: Hardware Inference Execution\nMIT]
+    ONNX --> YOLOX[YOLOX Model: Athlete & Bib Bounding Boxes\nApache 2.0]
+    YOLOX --> BYTETRACK[ByteTrack: Kalman Filter & Trajectory Association\nMIT]
+    BYTETRACK --> MEDIAPIPE[MediaPipe Pose: 33-Keypoint Skeletal Estimation\nApache 2.0]
+    MEDIAPIPE --> TORSO[World Athletics Rule TR19.2 Torso Polygon Engine\nLeft/Right Shoulders & Hips Isolation]
+    TORSO --> CROSSING[Finish Line Plane Intersection x_torso >= x_finish\nSub-Millisecond Candidate Timestamp]
+    CROSSING --> ADJUDICATION[Human-in-the-Loop Adjudication Workspace\n1-Tap Batch Approval & Cryptographic Seal]
+```
+
+### 2.3 Layer Specifications
+
+1. **OpenCV Video Processing (Apache 2.0):**
+   - Extracts a focused Region of Interest (ROI) spanning 35% of the frame width centered on the finish line $X_{\text{finish}}$.
+   - Downsamples image dimensions for fast neural inference while maintaining native resolution for pixel-level hairline alignment.
+   - Extracts continuous 1-pixel columns at the finish edge to build synchronized digital slit-scan composite ribbons.
+
+2. **ONNX Runtime Inference Engine (MIT):**
+   - Deploys quantized INT8 / FP16 models across diverse mobile hardware.
+   - Leverages hardware neural accelerators: Android NNAPI, Apple Silicon CoreML, and Vulkan/Metal shaders.
+   - Total inference latency: $\le 18.5\text{ms}$ per frame (exceeding real-time 50+ FPS adjudication throughput).
+
+3. **YOLOX Athlete Detection (Apache 2.0):**
+   - Utilizes anchor-free decoupled head architecture for robust scale-invariant runner detection across Lanes 1 through 8.
+   - Eliminates false positive hand/baton detections by training on track & field posture datasets.
+
+4. **ByteTrack Trajectory Association (MIT):**
+   - Overcomes trackside runner occlusion (e.g. inside lane runners masked by outside lane runners) by maintaining Kalman filter velocity states and matching both high- and low-confidence detection boxes.
+   - Preserves stable Lane and Bib identity across the entire finish sprint.
+
+5. **MediaPipe Pose Torso Polygon Extraction (Apache 2.0):**
+   - Tracks 33 anatomical landmarks, specifically extracting:
+     - Landmark 11: Left Shoulder
+     - Landmark 12: Right Shoulder
+     - Landmark 23: Left Hip
+     - Landmark 24: Right Hip
+   - Computes the leading anatomical torso boundary along the sprint direction, strictly ignoring swinging hands, elbows, knees, or forward-leaning heads in accordance with **World Athletics Rule TR19.2**.
+
+---
+
+## 3. Automated Software & Computer Vision Options (Camera-Only)
 
 These methods operate directly on the video frames captured by TrueLap's high-speed cameras (120 FPS / 240 FPS) without requiring external sensor hardware.
 

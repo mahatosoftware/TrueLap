@@ -212,8 +212,8 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_auto_adjudicate_ai')));
     await tester.pump();
 
-    // Verify AI detected status and close finish flag (both Lane 3 and Lane 4 flagged)
-    expect(find.textContaining('AI Torso Pose:'), findsOneWidget);
+    // Verify AI detected status with OpenCV + ONNX YOLOX + ByteTrack + MediaPipe stack and close finish flags
+    expect(find.textContaining('OpenCV • ONNX YOLOX • ByteTrack • MediaPipe'), findsOneWidget);
     expect(find.textContaining('CLOSE (<10ms)'), findsNWidgets(2));
 
     // 3. Nudge Lane 3 by +1 frame
