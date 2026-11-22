@@ -52,8 +52,6 @@ class _StarterScreenState extends State<StarterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Scaffold(
       backgroundColor: Colors.black, // Extreme outdoor contrast
       appBar: AppBar(

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/services/firebase_auth_service.dart';
-import 'package:truelap/core/services/firestore_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/auth/auth_dialog.dart';
 import 'package:truelap/features/auth/login_screen.dart';
@@ -136,14 +135,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   late MultiCameraSyncEngine _cameraSyncEngine;
   late List<RankedAthlete> _currentRankings;
   late final FirebaseAuthService _authService;
-  late final FirestoreService _firestoreService;
 
   @override
   void initState() {
     super.initState();
 
     _authService = widget.authService ?? FirebaseAuthService();
-    _firestoreService = FirestoreService();
     _authService.authStateChanges.listen((_) {
       if (mounted) setState(() {});
     });
@@ -333,8 +330,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isCompact = screenWidth < 600;
+
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: isCompact ? 0 : NavigationToolbar.kMiddleSpacing,
         leading: Padding(
           padding: const EdgeInsets.all(8.0),
           child: Image.asset(
@@ -344,18 +345,25 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Row(
-              children: [
-                Text('TrueLap', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19, letterSpacing: 0.5)),
-                SizedBox(width: 8),
-                Text('PRO', style: TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 11)),
-              ],
+            const FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('TrueLap', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: 0.5)),
+                  SizedBox(width: 6),
+                  Text('PRO', style: TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 10)),
+                ],
+              ),
             ),
             Text(
               _currentEvent.name,
-              style: const TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+              style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
               overflow: TextOverflow.ellipsis,
+              maxLines: 1,
             ),
           ],
         ),
@@ -363,6 +371,8 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           IconButton(
             key: const Key('btn_open_manual'),
             icon: const Icon(Icons.menu_book, color: TrueLapColors.cyanAccent, size: 20),
+            padding: const EdgeInsets.all(8),
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             tooltip: 'Operator Manual & Rules',
             onPressed: () {
               Navigator.of(context).push(
@@ -370,28 +380,34 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
               );
             },
           ),
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: TrueLapColors.emeraldVerified.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: TrueLapColors.emeraldVerified, width: 1),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.bolt, color: TrueLapColors.emeraldVerified, size: 14),
-                SizedBox(width: 4),
-                Text('Sync: ±0.8ms', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
-              ],
+          Tooltip(
+            message: 'Clock Sync: ±0.8ms (PTP Lock)',
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 3),
+              padding: EdgeInsets.symmetric(horizontal: isCompact ? 6 : 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: TrueLapColors.emeraldVerified.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: TrueLapColors.emeraldVerified, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.bolt, color: TrueLapColors.emeraldVerified, size: 14),
+                  if (!isCompact) ...[
+                    const SizedBox(width: 4),
+                    const Text('Sync: ±0.8ms', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
+                  ],
+                ],
+              ),
             ),
           ),
           InkWell(
             borderRadius: BorderRadius.circular(20),
             onTap: () => AuthDialog.show(context, authService: _authService),
             child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 3),
+              padding: EdgeInsets.symmetric(horizontal: isCompact ? 6 : 10, vertical: 4),
               decoration: BoxDecoration(
                 color: _authService.currentUser != null
                     ? TrueLapColors.electricBlue.withOpacity(0.2)
@@ -405,6 +421,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 ),
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     _authService.currentUser != null ? Icons.verified : Icons.cloud_outlined,
@@ -413,17 +430,19 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                         : TrueLapColors.textMuted,
                     size: 14,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _authService.currentUser?.displayName ??
-                        _authService.currentUser?.email?.split('@').first ??
-                        'Sign In',
-                    style: TextStyle(
-                      color: _authService.currentUser != null ? Colors.white : TrueLapColors.textMuted,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
+                  if (!isCompact) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      _authService.currentUser?.displayName ??
+                          _authService.currentUser?.email?.split('@').first ??
+                          'Sign In',
+                      style: TextStyle(
+                        color: _authService.currentUser != null ? Colors.white : TrueLapColors.textMuted,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -431,6 +450,8 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           IconButton(
             key: const Key('btn_logout'),
             icon: const Icon(Icons.logout, color: TrueLapColors.falseStartRed, size: 20),
+            padding: const EdgeInsets.all(8),
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             tooltip: 'Sign Out',
             onPressed: () => _confirmSignOut(context),
           ),
@@ -475,6 +496,9 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   Widget _buildDashboardTab() {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 600;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -491,26 +515,45 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: TrueLapColors.amberWarning.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(12),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: TrueLapColors.amberWarning.withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'RACE READY — CALL ON TRACK',
+                            style: TextStyle(
+                              color: TrueLapColors.amberWarning,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        child: const Text('RACE READY — CALL ON TRACK', style: TextStyle(color: TrueLapColors.amberWarning, fontWeight: FontWeight.bold, fontSize: 11)),
                       ),
-                      const Text('Heat 1 of 1', style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12)),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Heat 1 of 1',
+                        style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   Text(
                     '${_currentRace.category} — ${_currentRace.discipline}',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 6),
                   const Text(
                     '8 Athletes Checked-In • Lanes 1-8 Assigned • Preferred Seeding Applied',
-                    style: TextStyle(fontSize: 13, color: TrueLapColors.textMuted),
+                    style: TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -518,9 +561,15 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                       Expanded(
                         child: ElevatedButton.icon(
                           key: const Key('home_btn_starter'),
-                          style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.electricBlue),
-                          icon: const Icon(Icons.timer),
-                          label: const Text('STARTER CONSOLE'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TrueLapColors.electricBlue,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                          ),
+                          icon: const Icon(Icons.timer, size: 18),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('STARTER CONSOLE', maxLines: 1),
+                          ),
                           onPressed: _openStarterConsole,
                         ),
                       ),
@@ -528,9 +577,15 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                       Expanded(
                         child: ElevatedButton.icon(
                           key: const Key('home_btn_photo_finish'),
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF334155)),
-                          icon: const Icon(Icons.camera),
-                          label: const Text('PHOTO-FINISH'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF334155),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                          ),
+                          icon: const Icon(Icons.camera, size: 18),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('PHOTO-FINISH', maxLines: 1),
+                          ),
                           onPressed: _openPhotoFinish,
                         ),
                       ),
@@ -550,12 +605,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           const SizedBox(height: 10),
 
           GridView.count(
-            crossAxisCount: 2,
+            crossAxisCount: screenWidth > 800 ? 4 : 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            childAspectRatio: 1.35,
+            childAspectRatio: isMobile ? 1.05 : 1.35,
             children: [
               _buildModuleCard(
                 key: const Key('card_device_hub'),
@@ -872,7 +927,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: Text(rank, style: TextStyle(fontWeight: FontWeight.bold, color: accentColor, fontSize: 16)),
-        title: Text(houseName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text(
+          houseName,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: Text(points, style: const TextStyle(fontWeight: FontWeight.bold, color: TrueLapColors.emeraldVerified, fontSize: 16)),
       ),
     );
@@ -902,12 +962,24 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 backgroundColor: color.withOpacity(0.15),
                 child: Icon(icon, color: color, size: 20),
               ),
+              const SizedBox(height: 6),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   const SizedBox(height: 2),
-                  Text(subtitle, style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted), overflow: TextOverflow.ellipsis),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ],

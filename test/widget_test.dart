@@ -45,4 +45,18 @@ void main() {
     expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
     expect(find.byKey(const Key('btn_marks')), findsOneWidget);
   });
+
+  testWidgets('TrueLap Dashboard renders cleanly on mobile screen without text overflow', (tester) async {
+    // Standard compact mobile viewport
+    tester.view.physicalSize = const Size(360, 690);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const TrueLapApp(initialUserAuthenticated: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TrueLap'), findsOneWidget);
+    expect(find.byKey(const Key('home_btn_starter')), findsOneWidget);
+  });
 }
