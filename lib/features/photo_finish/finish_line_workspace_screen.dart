@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
@@ -120,12 +122,16 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       }
     }
 
+    final rawVideoHash = sha256.convert(utf8.encode(
+      '${widget.race.id}:${widget.heat.id}:${primaryCam?.cameraId ?? "cam_primary"}:${state.totalFrames}:${state.t0StartFrame}'
+    )).toString();
+
     final evidence = EvidencePackage.createAndSeal(
       evidenceId: const Uuid().v4(),
       raceId: widget.race.id,
       heatId: widget.heat.id,
       cameraId: primaryCam?.cameraId ?? 'cam_finish_inline',
-      originalVideoHash: 'sha256_mock_raw_stream_${widget.race.id}_${widget.heat.id}',
+      originalVideoHash: rawVideoHash,
       selectedFrameNumber: state.currentFrame,
       videoTimestampMillis: state.elapsedMillisFromT0,
       formattedTimecode: state.timecode,

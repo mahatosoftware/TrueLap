@@ -7,10 +7,12 @@ import 'package:truelap/features/auth/auth_dialog.dart';
 import 'package:truelap/features/camera_evidence/camera_recording_service.dart';
 import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
 import 'package:truelap/features/devices/device_hub_screen.dart';
+import 'package:truelap/features/manual/operator_manual_screen.dart';
 import 'package:truelap/features/photo_finish/finish_line_workspace_screen.dart';
 import 'package:truelap/features/reports/certificate_generator.dart';
 import 'package:truelap/features/scoreboard/scoreboard_tv_screen.dart';
 import 'package:truelap/features/starter/starter_screen.dart';
+import 'package:truelap/features/timing/timing_engine.dart';
 
 class TrueLapApp extends StatelessWidget {
   const TrueLapApp({super.key});
@@ -221,6 +223,16 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const Key('btn_open_manual'),
+            icon: const Icon(Icons.menu_book, color: TrueLapColors.cyanAccent, size: 20),
+            tooltip: 'Operator Manual & Rules',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const OperatorManualScreen()),
+              );
+            },
+          ),
           Container(
             margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -489,35 +501,175 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   Widget _buildAthletesTab() {
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _currentHeat.lanes.length,
-      itemBuilder: (context, index) {
-        final lane = _currentHeat.lanes[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: const Color(0xFF334155),
-              child: Text('L${lane.laneNumber}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-            ),
-            title: Text('#${lane.bibNumber} — ${lane.participantName}', style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('${lane.teamName} • Seed: 11.45s'),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: TrueLapColors.emeraldVerified.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(12),
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          color: const Color(0xFF0F172A),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'CHECKED-IN ATHLETES (${_currentHeat.lanes.length})',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: TrueLapColors.textMuted, letterSpacing: 0.8),
               ),
-              child: const Text('CHECKED-IN', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
-            ),
+              ElevatedButton.icon(
+                key: const Key('btn_add_athlete'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: TrueLapColors.electricBlue,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  minimumSize: const Size(0, 36),
+                ),
+                icon: const Icon(Icons.person_add, size: 16),
+                label: const Text('Add Athlete', style: TextStyle(fontSize: 12)),
+                onPressed: _showAddAthleteDialog,
+              ),
+            ],
           ),
-        );
-      },
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: _currentHeat.lanes.length,
+            itemBuilder: (context, index) {
+              final lane = _currentHeat.lanes[index];
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: const Color(0xFF334155),
+                    child: Text('L${lane.laneNumber}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                  ),
+                  title: Text(
+                    '#${lane.bibNumber} — ${lane.participantName}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    lane.teamName,
+                    style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: TrueLapColors.emeraldVerified.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text('CHECKED-IN', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11)),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showAddAthleteDialog() {
+    final bibController = TextEditingController();
+    final nameController = TextEditingController();
+    final teamController = TextEditingController(text: 'Green House');
+    int selectedLane = (_currentHeat.lanes.length + 1).clamp(1, 8);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: TrueLapColors.darkSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: TrueLapColors.cardBorder),
+          ),
+          title: const Text('Enroll Athlete to Heat', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: bibController,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'Bib Number (e.g. 109)', filled: true, fillColor: TrueLapColors.darkCard),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nameController,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'Athlete Full Name', filled: true, fillColor: TrueLapColors.darkCard),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: teamController,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'House / Team Name', filled: true, fillColor: TrueLapColors.darkCard),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                value: selectedLane,
+                dropdownColor: TrueLapColors.darkCard,
+                decoration: const InputDecoration(labelText: 'Assigned Lane', filled: true, fillColor: TrueLapColors.darkCard),
+                items: List.generate(8, (i) => i + 1).map((laneNum) {
+                  return DropdownMenuItem(value: laneNum, child: Text('Lane $laneNum', style: const TextStyle(color: Colors.white)));
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => selectedLane = val);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel', style: TextStyle(color: TrueLapColors.textMuted)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.electricBlue),
+              onPressed: () {
+                if (bibController.text.trim().isNotEmpty && nameController.text.trim().isNotEmpty) {
+                  final newLane = Lane(
+                    laneNumber: selectedLane,
+                    participantId: 'p_${DateTime.now().millisecondsSinceEpoch}',
+                    participantName: nameController.text.trim(),
+                    bibNumber: bibController.text.trim(),
+                    teamName: teamController.text.trim(),
+                  );
+                  setState(() {
+                    _currentHeat = _currentHeat.copyWith(
+                      lanes: [..._currentHeat.lanes, newLane],
+                    );
+                  });
+                  Navigator.of(ctx).pop();
+                }
+              },
+              child: const Text('Enroll Athlete'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildChampionshipTab() {
+    // Dynamically calculate house championship points from current race rankings
+    final Map<String, int> houseScores = {};
+    for (final r in _currentRankings) {
+      houseScores[r.teamName] = (houseScores[r.teamName] ?? 0) + r.points;
+    }
+    for (final lane in _currentHeat.lanes) {
+      houseScores.putIfAbsent(lane.teamName, () => 0);
+    }
+
+    final sortedHouses = houseScores.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final medalColors = [
+      TrueLapColors.goldMedal,
+      TrueLapColors.silverMedal,
+      TrueLapColors.bronzeMedal,
+      Colors.white,
+    ];
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -525,10 +677,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         children: [
           const Text('HOUSE CHAMPIONSHIP STANDINGS', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 1.0)),
           const SizedBox(height: 10),
-          _buildHouseRankCard('1st Place', 'Green House', '58 Points', TrueLapColors.goldMedal),
-          _buildHouseRankCard('2nd Place', 'Blue House', '47 Points', TrueLapColors.silverMedal),
-          _buildHouseRankCard('3rd Place', 'Red House', '39 Points', TrueLapColors.bronzeMedal),
-          _buildHouseRankCard('4th Place', 'Yellow House', '28 Points', Colors.white),
+          ...List.generate(sortedHouses.length, (i) {
+            final entry = sortedHouses[i];
+            final rankStr = i == 0 ? '1st Place' : i == 1 ? '2nd Place' : i == 2 ? '3rd Place' : '${i + 1}th Place';
+            final color = i < medalColors.length ? medalColors[i] : Colors.white;
+            return _buildHouseRankCard(rankStr, entry.key, '${entry.value} Points', color);
+          }),
 
           const SizedBox(height: 24),
           ElevatedButton.icon(
@@ -541,12 +695,22 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
             label: const Text('GENERATE WINNER CERTIFICATES (PDF)', style: TextStyle(fontWeight: FontWeight.bold)),
             onPressed: () async {
               final winner = _currentRankings.first;
+              final refereeName = _authService.currentUser?.displayName ?? 'Chief Referee';
+              final refereeSignature = TimingEngine.generateRefereeSignature(
+                raceId: _currentRace.id,
+                heatId: _currentHeat.id,
+                rankings: _currentRankings,
+                refereeUserId: _authService.currentUser?.uid ?? 'ref_lead_01',
+                refereePin: '482910',
+                signedAt: DateTime.now().toUtc(),
+              );
+
               final pdfBytes = await CertificateGenerator.generateAthleteCertificate(
                 event: _currentEvent,
                 race: _currentRace,
                 athlete: winner,
-                refereeName: 'Col. Rajesh Nair',
-                refereeSignatureHash: 'a89cbf419082dafe01283948572018a',
+                refereeName: refereeName,
+                refereeSignatureHash: refereeSignature,
               );
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(

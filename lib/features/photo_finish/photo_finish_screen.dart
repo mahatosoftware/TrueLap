@@ -220,11 +220,20 @@ class _PhotoFinishScreenState extends State<PhotoFinishScreen> {
                     ),
                     const SizedBox(height: 8),
                     Expanded(
-                      child: ListView(
-                        children: [
-                          _buildAthleteAlignmentRow(lane: 3, bib: '104', name: 'Aryan Sharma', time: '11.428s'),
-                          _buildAthleteAlignmentRow(lane: 4, bib: '108', name: 'Dev Patel', time: '11.436s'),
-                        ],
+                      child: ListView.builder(
+                        itemCount: widget.heat.lanes.length,
+                        itemBuilder: (context, index) {
+                          final lane = widget.heat.lanes[index];
+                          final crossingTime = lane.finishTimeMillis != null
+                              ? '${TimingEngine.formatElapsed(lane.finishTimeMillis!)}s'
+                              : '${TimingEngine.formatElapsed(_currentElapsedMillis)}s';
+                          return _buildAthleteAlignmentRow(
+                            lane: lane.laneNumber,
+                            bib: lane.bibNumber,
+                            name: lane.participantName,
+                            time: crossingTime,
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(height: 6),
