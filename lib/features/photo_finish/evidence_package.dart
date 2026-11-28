@@ -72,6 +72,7 @@ class EvidencePackage {
   final String judgeComments;
   final String judgeUserId;
   final DateTime sealedAt;
+  final double? windSpeedMps;
   final String evidencePackageHash;
 
   const EvidencePackage({
@@ -90,6 +91,7 @@ class EvidencePackage {
     required this.judgeComments,
     required this.judgeUserId,
     required this.sealedAt,
+    this.windSpeedMps,
     required this.evidencePackageHash,
   });
 
@@ -110,6 +112,7 @@ class EvidencePackage {
     required String judgeComments,
     required String judgeUserId,
     required DateTime sealedAt,
+    double? windSpeedMps,
   }) {
     final payload = {
       'evidenceId': evidenceId,
@@ -127,6 +130,7 @@ class EvidencePackage {
       'judgeComments': judgeComments,
       'judgeUserId': judgeUserId,
       'sealedAt': sealedAt.toIso8601String(),
+      if (windSpeedMps != null) 'windSpeedMps': windSpeedMps,
     };
 
     final hash = sha256.convert(utf8.encode(jsonEncode(payload))).toString();
@@ -147,6 +151,7 @@ class EvidencePackage {
       judgeComments: judgeComments,
       judgeUserId: judgeUserId,
       sealedAt: sealedAt,
+      windSpeedMps: windSpeedMps,
       evidencePackageHash: hash,
     );
   }

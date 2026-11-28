@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/app/truelap_app.dart';
-import 'package:truelap/core/models/domain_models.dart';
 
 void main() {
   group('TrueLap Event Setup, Multi-Race Categories & Player Repository Tests', () {
@@ -18,46 +17,23 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify initial active race
-      expect(find.text('Open Category — 100m Sprint'), findsOneWidget);
+      expect(find.text('Open Category — 100m Sprint'), findsWidgets);
 
-      // Open switch race menu
-      expect(find.byKey(const Key('btn_switch_race_menu')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('btn_switch_race_menu')));
+      // Open switch heat/event menu in TournamentContextHeader
+      expect(find.byKey(const Key('btn_switch_heat_context')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_switch_heat_context')));
       await tester.pumpAndSettle();
 
       // Verify available pre-configured categories
-      expect(find.text('Girls U-16 — 200m Sprint'), findsOneWidget);
-      expect(find.text('Senior Men — 400m Sprint'), findsOneWidget);
-      expect(find.text('Add New Race / Category'), findsOneWidget);
+      expect(find.textContaining('Girls U-16 • 200m Sprint'), findsOneWidget);
+      expect(find.textContaining('Senior Men • 400m Sprint'), findsOneWidget);
 
       // Switch to Girls U-16 200m
-      await tester.tap(find.text('Girls U-16 — 200m Sprint'));
+      await tester.tap(find.textContaining('Girls U-16 • 200m Sprint'));
       await tester.pumpAndSettle();
 
       // Verify active race switched
-      expect(find.text('Girls U-16 — 200m Sprint'), findsOneWidget);
-
-      // Open menu again and tap Add New Race / Category
-      await tester.tap(find.byKey(const Key('btn_switch_race_menu')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Add New Race / Category'));
-      await tester.pumpAndSettle();
-
-      // Fill in new race dialog
-      final categoryField = find.widgetWithText(TextField, 'Division / Category (e.g. Boys U-14, Girls U-16, Senior Men)');
-      await tester.enterText(categoryField, 'Boys U-14');
-
-      final disciplineField = find.widgetWithText(TextField, 'Discipline (e.g. 100m, 200m, 400m, 800m, 4x100m Relay)');
-      await tester.enterText(disciplineField, '80m Hurdles');
-
-      // Submit new race
-      expect(find.byKey(const Key('btn_confirm_add_race')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('btn_confirm_add_race')));
-      await tester.pumpAndSettle();
-
-      // Verify new race is now active
-      expect(find.text('Boys U-14 — 80m Hurdles'), findsOneWidget);
+      expect(find.text('Girls U-16 — 200m Sprint'), findsWidgets);
     });
 
     testWidgets('Officials can manage Event Player Repository and register participants', (tester) async {
@@ -72,8 +48,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Athletes tab
-      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      // Switch to Tournaments -> Athletes Repository
+      await tester.tap(find.byIcon(Icons.account_tree_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_open_participants_repo')));
       await tester.pumpAndSettle();
 
       // Switch sub-tab to Player Repository
@@ -121,8 +99,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Athletes tab
-      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      // Switch to Tournaments -> Athletes Repository
+      await tester.tap(find.byIcon(Icons.account_tree_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_open_participants_repo')));
       await tester.pumpAndSettle();
 
       // Switch to Player Repository

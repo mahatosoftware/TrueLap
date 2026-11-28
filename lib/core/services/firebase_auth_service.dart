@@ -147,10 +147,14 @@ class FirebaseAuthService {
           if (firestore != null) {
             await firestore.collection('users').doc(user.uid).set({
               'uid': user.uid,
+              'userId': user.uid,
               'email': user.email ?? '',
               'displayName': user.displayName ?? '',
               'photoUrl': user.photoURL,
+              'profilePhotoUrl': user.photoURL,
+              'accountStatus': 'ACTIVE',
               'role': UserRole.referee.name,
+              'lastLoginAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
           }

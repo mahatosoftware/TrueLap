@@ -1,0 +1,596 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isPlatformAdmin() {
+      return isAuthenticated() &&
+        request.auth.token.platformRole == 'PLATFORM_SUPER_ADMIN';
+    }
+
+    function getOrgMember(orgId) {
+      return get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data;
+    }
+
+    function isOrgActiveMember(orgId) {
+      return isPlatformAdmin() || (
+        isAuthenticated() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)) &&
+        getOrgMember(orgId).membershipStatus == 'active'
+      );
+    }
+
+    function hasOrgPermission(orgId, permission) {
+      return isPlatformAdmin() || (
+        isOrgActiveMember(orgId) &&
+        ('ORGANIZATION_OWNER' in getOrgMember(orgId).roleIds ||
+         'ORGANIZATION_ADMINISTRATOR' in getOrgMember(orgId).roleIds)
+      );
+    }
+
+    function getEventMember(orgId, eventId) {
+      return get(/databases/$(database)/documents/organizations/$(orgId)/events/$(eventId)/members/$(request.auth.uid)).data;
+    }
+
+    function isEventActiveMember(orgId, eventId) {
+      return isPlatformAdmin() || hasOrgPermission(orgId, 'event.update') || (
+        isAuthenticated() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/events/$(eventId)/members/$(request.auth.uid)) &&
+        getEventMember(orgId, eventId).membershipStatus == 'active'
+      );
+    }
+
+    // --- Device Registration & Role Lock Validators ---
+    // Assumed Data Model:
+    //   Collection: events/{eventId}/device_registrations/{deviceId}
+    //     - deviceId: string (required, immutable, == deviceId, 1..128 chars)
+    //     - eventId: string (required, immutable, == eventId, 1..128 chars)
+    //     - role: string (required, enum: starterDevice | finishLineCamera | chiefJudgeTablet | console | scoreboard)
+    //     - status: string (required, enum: pendingRegistration | active | offline | suspended | replaced | removed)
+    //     - Optional bounded fields: id, deviceName, deviceModel, operatorName, platform, osVersion,
+    //       appVersion, raceId, registeredBy, registeredAt, lastHeartbeatAt, updatedAt,
+    //       batteryPercent (0..100), syncUncertaintyMs (0..60000)
+    //   Collection: events/{eventId}/role_locks/{lockId} (lockId == 'starter')
+    //     - activeDeviceId: string (required, 1..128 chars)
+    //     - Optional bounded fields: eventId, role, lockedBy, deviceName, lockedAt, updatedAt
+    //   Collection: events/{eventId}/finish_camera_presence/{deviceId}
+    //     - deviceId: string (required, immutable, == deviceId, 1..128 chars)
+    //     - operatorName: string (optional, <= 128 chars)
+    //     - isOpen: bool (required)
+    //     - isArmed: bool (required)
+    //     - isRecording: bool (required)
+    //     - updatedAt: timestamp or ISO string (optional, <= 64 chars)
+
+    function isValidOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalTimestampOrIso(data, field) {
+      return !(field in data) || data[field] == null ||
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() <= 64);
+    }
+
+    function canHoldStarterRole(eventId, deviceId) {
+      return !exists(/databases/$(database)/documents/events/$(eventId)/role_locks/starter) ||
+        get(/databases/$(database)/documents/events/$(eventId)/role_locks/starter).data.activeDeviceId == deviceId;
+    }
+
+    function isValidDeviceRegistration(data, eventId, deviceId) {
+      return data.keys().hasOnly([
+          'id', 'deviceId', 'deviceName', 'deviceModel', 'operatorName',
+          'platform', 'osVersion', 'appVersion', 'eventId', 'raceId',
+          'role', 'status', 'registeredBy', 'registeredAt', 'lastHeartbeatAt',
+          'updatedAt', 'batteryPercent', 'syncUncertaintyMs'
+        ]) &&
+        data.keys().hasAll(['deviceId', 'eventId', 'role', 'status']) &&
+        data.deviceId is string && data.deviceId == deviceId &&
+        data.deviceId.size() > 0 && data.deviceId.size() <= 128 &&
+        data.eventId is string && data.eventId == eventId &&
+        data.eventId.size() > 0 && data.eventId.size() <= 128 &&
+        data.role is string &&
+        data.role in ['starterDevice', 'finishLineCamera', 'chiefJudgeTablet', 'console', 'scoreboard'] &&
+        data.status is string &&
+        data.status in ['pendingRegistration', 'active', 'offline', 'suspended', 'replaced', 'removed'] &&
+        (data.role != 'starterDevice' || canHoldStarterRole(eventId, deviceId)) &&
+        isValidOptionalBoundedString(data, 'id', 128) &&
+        isValidOptionalBoundedString(data, 'deviceName', 128) &&
+        isValidOptionalBoundedString(data, 'deviceModel', 128) &&
+        isValidOptionalBoundedString(data, 'operatorName', 128) &&
+        isValidOptionalBoundedString(data, 'platform', 64) &&
+        isValidOptionalBoundedString(data, 'osVersion', 64) &&
+        isValidOptionalBoundedString(data, 'appVersion', 64) &&
+        isValidOptionalBoundedString(data, 'raceId', 128) &&
+        isValidOptionalBoundedString(data, 'registeredBy', 128) &&
+        isValidOptionalTimestampOrIso(data, 'registeredAt') &&
+        isValidOptionalTimestampOrIso(data, 'lastHeartbeatAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt') &&
+        (!('batteryPercent' in data) || data.batteryPercent == null ||
+          (data.batteryPercent is number && data.batteryPercent >= 0 && data.batteryPercent <= 100)) &&
+        (!('syncUncertaintyMs' in data) || data.syncUncertaintyMs == null ||
+          (data.syncUncertaintyMs is number && data.syncUncertaintyMs >= 0 && data.syncUncertaintyMs <= 60000));
+    }
+
+    function isValidStarterRoleLock(data) {
+      return data.keys().hasAll(['activeDeviceId']) &&
+        data.activeDeviceId is string &&
+        data.activeDeviceId.size() > 0 &&
+        data.activeDeviceId.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'eventId', 128) &&
+        isValidOptionalBoundedString(data, 'role', 64) &&
+        isValidOptionalBoundedString(data, 'lockedBy', 128) &&
+        isValidOptionalBoundedString(data, 'deviceName', 128) &&
+        isValidOptionalTimestampOrIso(data, 'lockedAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidFinishCameraPresence(data, deviceId) {
+      return data.keys().hasOnly([
+          'deviceId', 'operatorName', 'isOpen', 'isArmed', 'isRecording', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['deviceId', 'isOpen', 'isArmed', 'isRecording']) &&
+        data.deviceId is string && data.deviceId == deviceId &&
+        data.deviceId.size() > 0 && data.deviceId.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'operatorName', 128) &&
+        data.isOpen is bool &&
+        data.isArmed is bool &&
+        data.isRecording is bool &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    // --- Tournament RBAC, Membership, Invitations & Audit Log Helpers ---
+    // Assumed Data Model:
+    //   Collection: tournaments/{tournamentId}
+    //     - ownerId: string (required, 1..128 chars; only current owner may modify)
+    //     - name: string (required, 1..200 chars)
+    //     - Optional bounded fields: id (== tournamentId, <= 128), orgId (<= 128),
+    //       venue (<= 200), laneCount (int 1..24), startDate, endDate, sessionPin (<= 32),
+    //       categories (list <= 100), events (list <= 200), participants (list <= 2000),
+    //       heatResults (map), scoringRules (map), status (<= 32), createdAt, updatedAt
+    //   Subcollection: tournaments/{tournamentId}/members/{userId}
+    //     - tournamentId: string (required, immutable, == tournamentId, 1..128 chars)
+    //     - userId: string (required, immutable, == userId, 1..128 chars)
+    //     - role: string (required, enum: owner | administrator | raceManager |
+    //         starterOperator | finishLineOperator | chiefJudge | viewer)
+    //     - membershipStatus: string (required, enum: active | suspended | removed)
+    //     - Optional bounded fields: membershipId (<= 128), displayName (<= 128),
+    //       email (<= 254), photoUrl (<= 512), customPermissions (list <= 50),
+    //       revokedPermissions (list <= 50), invitedBy (<= 128), invitedAt, acceptedAt,
+    //       lastActiveAt, createdAt, updatedAt
+    //   Subcollection: tournaments/{tournamentId}/invitations/{invitationId}
+    //     - tournamentId: string (required, immutable, == tournamentId, 1..128 chars)
+    //     - emailOrUserId: string (required, immutable, 1..254 chars)
+    //     - assignedRole: string (required, same role enum)
+    //     - invitedBy: string (required, immutable, 1..128 chars)
+    //     - status: string (required, enum: pending | accepted | expired | revoked)
+    //     - expiresAt: timestamp or ISO string (required, <= 64 chars)
+    //     - Optional bounded fields: invitationId (<= 128), customPermissions (list <= 50),
+    //       invitationTokenHash (<= 256), acceptedAt, createdAt
+    //   Subcollection: tournaments/{tournamentId}/audit_logs/{auditId} (append-only)
+    //     - tournamentId: string (required, == tournamentId, 1..128 chars)
+    //     - userId: string (required, == request.auth.uid, 1..128 chars)
+    //     - action: string (required, 1..128 chars)
+    //     - entityType: string (required, 1..128 chars)
+    //     - entityId: string (required, 1..128 chars)
+    //     - createdAt: timestamp or ISO string (required, <= 64 chars)
+    //     - Optional bounded fields: auditId (<= 128), previousData (<= 4096),
+    //       newData (<= 4096), reason (<= 512)
+
+    function isTournamentOwner(tournamentId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/tournaments/$(tournamentId)) &&
+        get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.ownerId == request.auth.uid;
+    }
+
+    function getTournamentMember(tournamentId, uid) {
+      return get(/databases/$(database)/documents/tournaments/$(tournamentId)/members/$(uid)).data;
+    }
+
+    function hasActiveTournamentMembership(tournamentId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/tournaments/$(tournamentId)/members/$(request.auth.uid)) &&
+        getTournamentMember(tournamentId, request.auth.uid).membershipStatus == 'active';
+    }
+
+    function isTournamentAdmin(tournamentId) {
+      return hasActiveTournamentMembership(tournamentId) &&
+        getTournamentMember(tournamentId, request.auth.uid).role == 'administrator';
+    }
+
+    function canManageTournamentMembers(tournamentId) {
+      return isTournamentOwner(tournamentId) || (
+        hasActiveTournamentMembership(tournamentId) &&
+        (
+          getTournamentMember(tournamentId, request.auth.uid).role == 'owner' ||
+          ('customPermissions' in getTournamentMember(tournamentId, request.auth.uid) &&
+           getTournamentMember(tournamentId, request.auth.uid).customPermissions is list &&
+           'tournament.members.manage' in getTournamentMember(tournamentId, request.auth.uid).customPermissions)
+        )
+      );
+    }
+
+    function canReadTournamentAuditLogs(tournamentId) {
+      return isTournamentOwner(tournamentId) || (
+        hasActiveTournamentMembership(tournamentId) &&
+        getTournamentMember(tournamentId, request.auth.uid).role in ['owner', 'administrator', 'chiefJudge']
+      );
+    }
+
+    function isValidTournamentRole(role) {
+      return role is string &&
+        role in [
+          'owner',
+          'administrator',
+          'raceManager',
+          'starterOperator',
+          'finishLineOperator',
+          'chiefJudge',
+          'viewer'
+        ];
+    }
+
+    function isValidOptionalPermissionList(data, field) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is list && data[field].size() <= 50);
+    }
+
+    function isValidTournament(data, tournamentId) {
+      return data.keys().hasOnly([
+          'id', 'orgId', 'ownerId', 'name', 'venue', 'laneCount',
+          'startDate', 'endDate', 'sessionPin', 'categories', 'events',
+          'participants', 'heatResults', 'scoringRules', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['ownerId', 'name']) &&
+        (!('id' in data) || (data.id is string && data.id == tournamentId && data.id.size() > 0 && data.id.size() <= 128)) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        isValidOptionalBoundedString(data, 'orgId', 128) &&
+        isValidOptionalBoundedString(data, 'venue', 200) &&
+        isValidOptionalBoundedString(data, 'sessionPin', 32) &&
+        isValidOptionalBoundedString(data, 'status', 32) &&
+        (!('laneCount' in data) || data.laneCount == null ||
+          (data.laneCount is int && data.laneCount >= 1 && data.laneCount <= 24)) &&
+        isValidOptionalTimestampOrIso(data, 'startDate') &&
+        isValidOptionalTimestampOrIso(data, 'endDate') &&
+        isValidOptionalTimestampOrIso(data, 'createdAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt') &&
+        (!('categories' in data) || (data.categories is list && data.categories.size() <= 100)) &&
+        (!('events' in data) || (data.events is list && data.events.size() <= 200)) &&
+        (!('participants' in data) || (data.participants is list && data.participants.size() <= 2000)) &&
+        (!('heatResults' in data) || data.heatResults is map) &&
+        (!('scoringRules' in data) || data.scoringRules is map);
+    }
+
+    function isValidTournamentMember(data, tournamentId, userId) {
+      return data.keys().hasOnly([
+          'membershipId', 'tournamentId', 'userId', 'displayName', 'email',
+          'photoUrl', 'role', 'customPermissions', 'revokedPermissions',
+          'membershipStatus', 'invitedBy', 'invitedAt', 'acceptedAt',
+          'lastActiveAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['tournamentId', 'userId', 'role', 'membershipStatus']) &&
+        data.tournamentId is string && data.tournamentId == tournamentId &&
+        data.tournamentId.size() > 0 && data.tournamentId.size() <= 128 &&
+        data.userId is string && data.userId == userId &&
+        data.userId.size() > 0 && data.userId.size() <= 128 &&
+        isValidTournamentRole(data.role) &&
+        data.membershipStatus is string &&
+        data.membershipStatus in ['active', 'suspended', 'removed'] &&
+        isValidOptionalBoundedString(data, 'membershipId', 128) &&
+        isValidOptionalBoundedString(data, 'displayName', 128) &&
+        isValidOptionalBoundedString(data, 'email', 254) &&
+        isValidOptionalBoundedString(data, 'photoUrl', 512) &&
+        isValidOptionalBoundedString(data, 'invitedBy', 128) &&
+        isValidOptionalPermissionList(data, 'customPermissions') &&
+        isValidOptionalPermissionList(data, 'revokedPermissions') &&
+        isValidOptionalTimestampOrIso(data, 'invitedAt') &&
+        isValidOptionalTimestampOrIso(data, 'acceptedAt') &&
+        isValidOptionalTimestampOrIso(data, 'lastActiveAt') &&
+        isValidOptionalTimestampOrIso(data, 'createdAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidTournamentInvitation(data, tournamentId, invitationId) {
+      return data.keys().hasOnly([
+          'invitationId', 'tournamentId', 'emailOrUserId', 'assignedRole',
+          'customPermissions', 'invitedBy', 'invitationTokenHash',
+          'status', 'expiresAt', 'acceptedAt', 'createdAt'
+        ]) &&
+        data.keys().hasAll(['tournamentId', 'emailOrUserId', 'assignedRole', 'invitedBy', 'status', 'expiresAt']) &&
+        (!('invitationId' in data) || (data.invitationId is string && data.invitationId == invitationId && data.invitationId.size() > 0 && data.invitationId.size() <= 128)) &&
+        data.tournamentId is string && data.tournamentId == tournamentId &&
+        data.tournamentId.size() > 0 && data.tournamentId.size() <= 128 &&
+        data.emailOrUserId is string && data.emailOrUserId.size() > 0 && data.emailOrUserId.size() <= 254 &&
+        isValidTournamentRole(data.assignedRole) &&
+        isValidOptionalPermissionList(data, 'customPermissions') &&
+        data.invitedBy is string && data.invitedBy.size() > 0 && data.invitedBy.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'invitationTokenHash', 256) &&
+        data.status is string && data.status in ['pending', 'accepted', 'expired', 'revoked'] &&
+        (data.expiresAt is timestamp || (data.expiresAt is string && data.expiresAt.size() > 0 && data.expiresAt.size() <= 64)) &&
+        isValidOptionalTimestampOrIso(data, 'acceptedAt') &&
+        isValidOptionalTimestampOrIso(data, 'createdAt');
+    }
+
+    function isValidTournamentAuditLog(data, tournamentId, auditId) {
+      return data.keys().hasOnly([
+          'auditId', 'tournamentId', 'userId', 'action', 'entityType',
+          'entityId', 'previousData', 'newData', 'reason', 'createdAt'
+        ]) &&
+        data.keys().hasAll(['tournamentId', 'userId', 'action', 'entityType', 'entityId', 'createdAt']) &&
+        (!('auditId' in data) || (data.auditId is string && data.auditId == auditId && data.auditId.size() > 0 && data.auditId.size() <= 128)) &&
+        data.tournamentId is string && data.tournamentId == tournamentId &&
+        data.tournamentId.size() > 0 && data.tournamentId.size() <= 128 &&
+        data.userId is string && data.userId == request.auth.uid &&
+        data.userId.size() > 0 && data.userId.size() <= 128 &&
+        data.action is string && data.action.size() > 0 && data.action.size() <= 128 &&
+        data.entityType is string && data.entityType.size() > 0 && data.entityType.size() <= 128 &&
+        data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'previousData', 4096) &&
+        isValidOptionalBoundedString(data, 'newData', 4096) &&
+        isValidOptionalBoundedString(data, 'reason', 512) &&
+        (data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64));
+    }
+
+    // --- USERS ---
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isUser(userId) || isPlatformAdmin();
+    }
+
+    // --- ORGANIZATIONS & TENANTS ---
+    match /organizations/{orgId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if hasOrgPermission(orgId, 'organization.update');
+      allow delete: if isPlatformAdmin();
+
+      // Organization Members
+      match /members/{memberId} {
+        allow read: if isOrgActiveMember(orgId);
+        allow write: if hasOrgPermission(orgId, 'organization.members.manage');
+      }
+
+      // Custom Roles
+      match /custom_roles/{roleId} {
+        allow read: if isOrgActiveMember(orgId);
+        allow write: if hasOrgPermission(orgId, 'organization.roles.manage');
+      }
+
+      // Central Participant Registry
+      match /participants/{participantId} {
+        allow read: if isOrgActiveMember(orgId);
+        allow write: if isOrgActiveMember(orgId);
+      }
+
+      // Nested Event hierarchy
+      match /events/{eventId} {
+        allow read: if true;
+        allow create: if hasOrgPermission(orgId, 'event.create');
+        allow update: if isEventActiveMember(orgId, eventId);
+        allow delete: if hasOrgPermission(orgId, 'event.delete');
+
+        match /members/{eventMemberId} {
+          allow read: if isOrgActiveMember(orgId);
+          allow write: if hasOrgPermission(orgId, 'event.members.manage');
+        }
+
+        match /assignments/{assignmentId} {
+          allow read: if isOrgActiveMember(orgId);
+          allow write: if hasOrgPermission(orgId, 'event.members.manage');
+        }
+
+        match /categories/{categoryId} {
+          allow read: if true;
+          allow write: if isEventActiveMember(orgId, eventId);
+        }
+
+        match /track_configurations/{trackId} {
+          allow read: if true;
+          allow write: if isEventActiveMember(orgId, eventId);
+        }
+
+        match /display_sessions/{displaySessionId} {
+          allow read: if true;
+          allow write: if isEventActiveMember(orgId, eventId);
+        }
+      }
+    }
+
+    // --- ROOT-LEVEL EVENTS ---
+    match /events/{eventId} {
+      allow read: if true; // Public race schedule
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isPlatformAdmin();
+
+      match /device_sessions/{deviceId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated();
+      }
+
+      match /device_registrations/{deviceId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+          isValidDeviceRegistration(request.resource.data, eventId, deviceId);
+        allow update: if isAuthenticated() &&
+          request.resource.data.deviceId == resource.data.deviceId &&
+          request.resource.data.eventId == resource.data.eventId &&
+          isValidDeviceRegistration(request.resource.data, eventId, deviceId);
+        allow delete: if isAuthenticated();
+      }
+
+      match /role_locks/{lockId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+          lockId == 'starter' &&
+          isValidStarterRoleLock(request.resource.data);
+        allow update: if isAuthenticated() &&
+          lockId == 'starter' &&
+          isValidStarterRoleLock(request.resource.data);
+        allow delete: if isAuthenticated() && lockId == 'starter';
+      }
+
+      match /finish_camera_presence/{deviceId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+          isValidFinishCameraPresence(request.resource.data, deviceId);
+        allow update: if isAuthenticated() &&
+          request.resource.data.deviceId == resource.data.deviceId &&
+          isValidFinishCameraPresence(request.resource.data, deviceId);
+        allow delete: if isAuthenticated();
+      }
+    }
+
+    // --- INVITATIONS ---
+    match /invitations/{invitationId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && (
+        request.resource.data.invitationStatus in ['accepted', 'rejected', 'revoked']
+      );
+      allow delete: if false; // Audit retention
+    }
+
+    // --- RACES & HEATS ---
+    match /races/{raceId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /heats/{heatId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /participants/{participantId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /teams/{teamId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    // --- TIMING OBSERVATIONS (Strictly Append-Only) ---
+    match /timing_observations/{observationId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if false; // Enforce strict immutability
+    }
+
+    // --- PHOTO FINISH REVIEWS ---
+    match /photo_finish_reviews/{reviewId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated();
+      allow delete: if false;
+    }
+
+    // --- OFFICIAL RESULTS (Protected Sealing) ---
+    match /official_results/{resultId} {
+      allow read: if resource.data.isPublished == true || isAuthenticated();
+      // Requires referee signature for sealing
+      allow create, update: if isAuthenticated() &&
+                            request.resource.data.refereeSignature != null;
+      allow delete: if false; // Official results can never be deleted
+    }
+
+    // --- AUDIT LOGS (Append-Only) ---
+    match /audit_logs/{auditId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if false; // Immutable audit trail
+    }
+
+    // --- TOURNAMENTS (Ownership, RBAC Membership, Invitations, Audit Logs) ---
+    match /tournaments/{tournamentId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        isValidTournament(request.resource.data, tournamentId);
+      allow update: if isAuthenticated() &&
+        isValidTournament(request.resource.data, tournamentId) &&
+        (resource.data.ownerId == request.auth.uid || isTournamentAdmin(tournamentId)) &&
+        (request.resource.data.ownerId == resource.data.ownerId || resource.data.ownerId == request.auth.uid) &&
+        (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      // Tournament Members
+      match /members/{userId} {
+        allow read: if isUser(userId) ||
+          isTournamentOwner(tournamentId) ||
+          hasActiveTournamentMembership(tournamentId);
+        allow create: if canManageTournamentMembers(tournamentId) &&
+          isValidTournamentMember(request.resource.data, tournamentId, userId) &&
+          (request.auth.uid != userId || isTournamentOwner(tournamentId)) &&
+          (request.resource.data.role != 'owner' || isTournamentOwner(tournamentId));
+        allow update: if canManageTournamentMembers(tournamentId) &&
+          isValidTournamentMember(request.resource.data, tournamentId, userId) &&
+          request.resource.data.tournamentId == resource.data.tournamentId &&
+          request.resource.data.userId == resource.data.userId &&
+          (!('membershipId' in resource.data) || request.resource.data.membershipId == resource.data.membershipId) &&
+          (!('invitedBy' in resource.data) || request.resource.data.invitedBy == resource.data.invitedBy) &&
+          (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+          (request.auth.uid != userId ||
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'role', 'customPermissions', 'revokedPermissions'
+            ])) &&
+          (request.resource.data.role != 'owner' ||
+            resource.data.role == 'owner' ||
+            isTournamentOwner(tournamentId)) &&
+          (resource.data.role != 'owner' ||
+            (request.resource.data.role == 'owner' &&
+             request.resource.data.membershipStatus == 'active'));
+        allow delete: if canManageTournamentMembers(tournamentId) &&
+          resource.data.role != 'owner' &&
+          userId != get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.ownerId;
+      }
+
+      // Tournament Invitations
+      match /invitations/{invitationId} {
+        allow read: if canManageTournamentMembers(tournamentId) || (
+          isAuthenticated() && (
+            resource.data.emailOrUserId == request.auth.uid ||
+            (request.auth.token.email != null &&
+             resource.data.emailOrUserId == request.auth.token.email)
+          )
+        );
+        allow create: if canManageTournamentMembers(tournamentId) &&
+          isValidTournamentInvitation(request.resource.data, tournamentId, invitationId) &&
+          request.resource.data.invitedBy == request.auth.uid &&
+          (request.resource.data.assignedRole != 'owner' || isTournamentOwner(tournamentId));
+        allow update: if canManageTournamentMembers(tournamentId) &&
+          isValidTournamentInvitation(request.resource.data, tournamentId, invitationId) &&
+          request.resource.data.tournamentId == resource.data.tournamentId &&
+          request.resource.data.emailOrUserId == resource.data.emailOrUserId &&
+          request.resource.data.invitedBy == resource.data.invitedBy &&
+          (!('invitationId' in resource.data) || request.resource.data.invitationId == resource.data.invitationId) &&
+          (!('invitationTokenHash' in resource.data) || request.resource.data.invitationTokenHash == resource.data.invitationTokenHash) &&
+          (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+          (request.resource.data.assignedRole != 'owner' ||
+            resource.data.assignedRole == 'owner' ||
+            isTournamentOwner(tournamentId));
+        allow delete: if canManageTournamentMembers(tournamentId);
+      }
+
+      // Tournament Audit Logs (Strictly Append-Only)
+      match /audit_logs/{auditId} {
+        allow read: if canReadTournamentAuditLogs(tournamentId);
+        allow create: if (hasActiveTournamentMembership(tournamentId) || isTournamentOwner(tournamentId)) &&
+          isValidTournamentAuditLog(request.resource.data, tournamentId, auditId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

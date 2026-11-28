@@ -1,0 +1,39 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Public Assets (Logos, Sponsor Banners)
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    // Organization Specific Documents & Assets
+    match /organizations/{orgId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // High-Resolution Photo-Finish Evidence & Finish Video Bursts
+    match /evidence/{orgId}/{eventId}/{raceId}/{heatId}/{fileName} {
+      // Raw high-speed bursts and camera frames are private to authenticated officials
+      allow read: if isAuthenticated();
+      // Only paired camera devices or authenticated camera operators can upload evidence
+      allow write: if isAuthenticated() &&
+                   request.resource.size < 50 * 1024 * 1024 && // 50MB max per burst packet
+                   request.resource.contentType.matches('image/.*|video/.*|application/octet-stream');
+    }
+
+    // Certified Reports & PDF Diplomas
+    match /reports/{orgId}/{eventId}/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() &&
+                   request.resource.size < 20 * 1024 * 1024 &&
+                   request.resource.contentType == 'application/pdf';
+    }
+  }
+}

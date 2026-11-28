@@ -59,6 +59,7 @@ class RaceVideoRecordingSession {
   final String? sha256Hash;
   final String localFilePath;
   final VideoRecordingState state;
+  final bool storeLocallyOnly;
 
   const RaceVideoRecordingSession({
     required this.recordingId,
@@ -75,6 +76,7 @@ class RaceVideoRecordingSession {
     this.sha256Hash,
     required this.localFilePath,
     this.state = VideoRecordingState.idle,
+    this.storeLocallyOnly = true,
   });
 
   RaceVideoRecordingSession copyWith({
@@ -83,6 +85,7 @@ class RaceVideoRecordingSession {
     int? recordingStopMicros,
     String? sha256Hash,
     VideoRecordingState? state,
+    bool? storeLocallyOnly,
   }) {
     return RaceVideoRecordingSession(
       recordingId: recordingId,
@@ -99,6 +102,7 @@ class RaceVideoRecordingSession {
       sha256Hash: sha256Hash ?? this.sha256Hash,
       localFilePath: localFilePath,
       state: state ?? this.state,
+      storeLocallyOnly: storeLocallyOnly ?? this.storeLocallyOnly,
     );
   }
 
@@ -162,13 +166,15 @@ class CameraRecordingService {
     );
   }
 
-  /// Begins video recording with verified frame rate and resolution
+  /// Begins video recording with verified frame rate and resolution.
+  /// Videos are stored locally on-device by default to avoid large cloud video uploads.
   RaceVideoRecordingSession startRecording({
     required String raceId,
     required String heatId,
     required CameraPerspective perspective,
     int requestedFps = 120,
     String resolution = '1080p',
+    bool storeLocallyOnly = true,
   }) {
     // Enforce truth in camera specs: never advertise or set unsupported FPS
     final validatedFps = hardwareProfile.isFpsSupported(requestedFps)
@@ -186,6 +192,7 @@ class CameraRecordingService {
       recordingStartMicros: DateTime.now().microsecondsSinceEpoch,
       localFilePath: '/storage/truelap/evidence_${raceId}_${heatId}_${hardwareProfile.cameraId}.mp4',
       state: VideoRecordingState.bufferingPreRace,
+      storeLocallyOnly: storeLocallyOnly,
     );
 
     _activeSession = session;

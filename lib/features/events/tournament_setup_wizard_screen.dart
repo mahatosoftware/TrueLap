@@ -1,0 +1,679 @@
+import 'package:flutter/material.dart';
+import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/models/tournament_models.dart';
+import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/features/fixtures/heat_generator.dart';
+
+/// 7-Step Simplified Tournament Setup Wizard.
+/// Produces a complete [Tournament] with Categories, Events, Rounds, Heats,
+/// Qualification Rules, and Participants, then returns it to open Race Control.
+class TournamentSetupWizardScreen extends StatefulWidget {
+  final String orgId;
+  final List<Tournament> existingTemplates;
+
+  const TournamentSetupWizardScreen({
+    super.key,
+    this.orgId = 'org_primary',
+    this.existingTemplates = const [],
+  });
+
+  @override
+  State<TournamentSetupWizardScreen> createState() => _TournamentSetupWizardScreenState();
+}
+
+class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScreen> {
+  int _step = 0;
+
+  // Step 1: Tournament Details
+  final _nameCtrl = TextEditingController(text: 'Annual Athletics Championship 2026');
+  final _venueCtrl = TextEditingController(text: 'Main Synthetic Track');
+  final _pinCtrl = TextEditingController(text: '482910');
+
+  // Step 2: Track & Lane Count
+  int _laneCount = 8;
+
+  // Step 3: Categories
+  final List<String> _categories = ['Boys U16', 'Girls U16'];
+  final _newCatCtrl = TextEditingController();
+
+  // Step 4: Events per Category
+  final List<Map<String, dynamic>> _eventSpecs = [
+    {'category': 'Boys U16', 'discipline': '100m Sprint', 'distance': 100},
+    {'category': 'Girls U16', 'discipline': '100m Sprint', 'distance': 100},
+  ];
+  String _selectedCatForNewEvent = 'Boys U16';
+  final _newDiscCtrl = TextEditingController(text: '200m Dash');
+  final _newDistCtrl = TextEditingController(text: '200');
+
+  // Step 5: Participants
+  final List<Participant> _participants = [];
+  final _pNameCtrl = TextEditingController();
+  final _pBibCtrl = TextEditingController();
+  final _pTeamCtrl = TextEditingController(text: 'Red House');
+  final _pSeedCtrl = TextEditingController();
+
+  // Step 6: Format & Qualification Rules
+  int _qualifiersPerHeat = 2;
+  int _fastestAdditional = 2;
+  SeedingMode _seedingMode = SeedingMode.serpentine;
+
+  // Step 7: Generated Events Preview
+  List<TournamentEvent> _previewEvents = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSampleParticipants();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _venueCtrl.dispose();
+    _pinCtrl.dispose();
+    _newCatCtrl.dispose();
+    _newDiscCtrl.dispose();
+    _newDistCtrl.dispose();
+    _pNameCtrl.dispose();
+    _pBibCtrl.dispose();
+    _pTeamCtrl.dispose();
+    _pSeedCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyTemplate(Tournament template) {
+    setState(() {
+      _nameCtrl.text = '${template.name} (Copy)';
+      _venueCtrl.text = template.venue;
+      _laneCount = template.laneCount;
+      _categories
+        ..clear()
+        ..addAll(template.categories.map((c) => c.name));
+      _eventSpecs
+        ..clear()
+        ..addAll(template.events.map((e) => {
+              'category': e.categoryName,
+              'discipline': e.discipline,
+              'distance': e.distanceMeters,
+            }));
+      _participants
+        ..clear()
+        ..addAll(template.participants.map((p) => p.copyWith()));
+      if (_categories.isNotEmpty) {
+        _selectedCatForNewEvent = _categories.first;
+      }
+    });
+  }
+
+  void _loadSampleParticipants() {
+    if (_participants.isNotEmpty) return;
+    final teams = ['Red House', 'Blue House', 'Green House', 'Gold House'];
+    for (int i = 0; i < 10; i++) {
+      _participants.add(
+        Participant(
+          id: 'p_b_${i + 1}',
+          eventId: '',
+          organizationId: widget.orgId,
+          name: 'Runner ${i + 1}',
+          gender: 'M',
+          dob: '2010-01-01',
+          teamName: teams[i % teams.length],
+          bibNumber: '${101 + i}',
+          category: 'Boys U16',
+          status: AthleteStatus.checkedIn,
+          seedTimeSeconds: 11.2 + (i * 0.25),
+        ),
+      );
+    }
+    for (int i = 0; i < 6; i++) {
+      _participants.add(
+        Participant(
+          id: 'p_g_${i + 1}',
+          eventId: '',
+          organizationId: widget.orgId,
+          name: 'Sprinter ${i + 1}',
+          gender: 'F',
+          dob: '2010-01-01',
+          teamName: teams[i % teams.length],
+          bibNumber: '${201 + i}',
+          category: 'Girls U16',
+          status: AthleteStatus.checkedIn,
+          seedTimeSeconds: 12.1 + (i * 0.25),
+        ),
+      );
+    }
+  }
+
+  Tournament _buildTournament() {
+    final trnId = 'trn_${DateTime.now().millisecondsSinceEpoch}';
+    final cats = <EventCategory>[];
+    final catIdMap = <String, String>{};
+    for (int i = 0; i < _categories.length; i++) {
+      final cName = _categories[i];
+      final cId = '${trnId}_cat_$i';
+      catIdMap[cName] = cId;
+      cats.add(EventCategory(id: cId, eventId: trnId, name: cName));
+    }
+
+    final rule = QualificationRule(
+      type: QualificationType.topNPlusFastestRemaining,
+      qualifiersPerHeat: _qualifiersPerHeat,
+      fastestAdditionalCount: _fastestAdditional,
+      totalTargetFinalists: _laneCount,
+    );
+
+    final events = <TournamentEvent>[];
+    for (int i = 0; i < _eventSpecs.length; i++) {
+      final spec = _eventSpecs[i];
+      final catName = spec['category'] as String;
+      final disc = spec['discipline'] as String;
+      final dist = spec['distance'] as int;
+      final evId = '${trnId}_ev_$i';
+      final rId = '${evId}_r1';
+
+      final catParticipants = _participants.where((p) => p.category == catName).toList();
+      final rawHeats = HeatGenerator.generateHeats(
+        raceId: evId,
+        participants: catParticipants,
+        laneCount: _laneCount,
+        mode: _seedingMode,
+      );
+      final roundType = rawHeats.length <= 1 ? RoundType.finalRound : RoundType.preliminary;
+      final heats = rawHeats
+          .map((h) => h.copyWith(roundId: rId, roundType: roundType, totalHeats: rawHeats.length))
+          .toList();
+
+      events.add(
+        TournamentEvent(
+          id: evId,
+          tournamentId: trnId,
+          categoryId: catIdMap[catName] ?? 'cat_default',
+          categoryName: catName,
+          discipline: disc,
+          distanceMeters: dist,
+          qualificationRule: rule,
+          seedingMode: _seedingMode,
+          scheduledTime: DateTime.now().add(Duration(minutes: i * 15)),
+          rounds: [
+            TournamentRound(
+              id: rId,
+              eventId: evId,
+              roundType: roundType,
+              roundNumber: 1,
+              heats: heats,
+              qualificationRule: rule,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Tournament(
+      id: trnId,
+      orgId: widget.orgId,
+      name: _nameCtrl.text.trim().isEmpty ? 'Untitled Tournament' : _nameCtrl.text.trim(),
+      venue: _venueCtrl.text.trim().isEmpty ? 'Main Track' : _venueCtrl.text.trim(),
+      laneCount: _laneCount,
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 2)),
+      sessionPin: _pinCtrl.text.trim().isEmpty ? '482910' : _pinCtrl.text.trim(),
+      categories: cats,
+      events: events,
+      participants: _participants.map((p) => Participant(
+        id: p.id,
+        eventId: trnId,
+        organizationId: widget.orgId,
+        name: p.name,
+        gender: p.gender,
+        dob: p.dob,
+        teamName: p.teamName,
+        bibNumber: p.bibNumber,
+        category: p.category,
+        status: p.status,
+        seedTimeSeconds: p.seedTimeSeconds,
+      )).toList(),
+    );
+  }
+
+  void _generatePreview() {
+    final t = _buildTournament();
+    setState(() {
+      _previewEvents = t.events;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stepTitles = [
+      '1. Details',
+      '2. Track',
+      '3. Categories',
+      '4. Events',
+      '5. Athletes',
+      '6. Format',
+      '7. Heats',
+    ];
+
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final surfaceBg = isDark ? TrueLapColors.darkSurface : theme.colorScheme.surface;
+    final scaffoldBg = isDark ? TrueLapColors.darkBackground : theme.scaffoldBackgroundColor;
+
+    return Scaffold(
+      backgroundColor: scaffoldBg,
+      appBar: AppBar(
+        title: const Text('Tournament Setup Wizard', style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: surfaceBg,
+      ),
+      body: Column(
+        children: [
+          Container(
+            color: surfaceBg,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: List.generate(stepTitles.length, (i) {
+                  final active = i == _step;
+                  final done = i < _step;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(
+                        stepTitles[i],
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                          color: active ? Colors.black : (done ? TrueLapColors.emeraldVerified : theme.colorScheme.onSurface),
+                        ),
+                      ),
+                      selected: active,
+                      selectedColor: TrueLapColors.cyanAccent,
+                      backgroundColor: scaffoldBg,
+                      onSelected: (_) {
+                        if (i == 6) _generatePreview();
+                        setState(() => _step = i);
+                      },
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: _buildStepBody(),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              border: Border(top: BorderSide(color: isDark ? TrueLapColors.cardBorder : theme.dividerColor)),
+            ),
+            child: Row(
+              children: [
+                if (_step > 0)
+                  OutlinedButton(
+                    onPressed: () => setState(() => _step--),
+                    child: const Text('Back'),
+                  ),
+                const Spacer(),
+                if (_step < 6)
+                  ElevatedButton.icon(
+                    key: const Key('btn_wizard_next'),
+                    style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.electricBlue),
+                    icon: const Icon(Icons.arrow_forward, size: 18),
+                    label: const Text('Next'),
+                    onPressed: () {
+                      if (_step == 5) _generatePreview();
+                      setState(() => _step++);
+                    },
+                  )
+                else
+                  ElevatedButton.icon(
+                    key: const Key('btn_wizard_launch_race_control'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: TrueLapColors.emeraldVerified,
+                      foregroundColor: Colors.black,
+                    ),
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: const Text('Create & Open Race Control', style: TextStyle(fontWeight: FontWeight.bold)),
+                    onPressed: () {
+                      final created = _buildTournament();
+                      Navigator.of(context).pop(created);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStepBody() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final surfaceBg = isDark ? TrueLapColors.darkSurface : theme.colorScheme.surface;
+    switch (_step) {
+      case 0:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.existingTemplates.isNotEmpty) ...[
+              const Text('Duplicate / Use Template', style: TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: widget.existingTemplates.map((t) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.copy, size: 16, color: TrueLapColors.cyanAccent),
+                    label: Text(t.name, style: const TextStyle(fontSize: 12)),
+                    onPressed: () => _applyTemplate(t),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+            ],
+            TextField(
+              key: const Key('wizard_tournament_name'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: 'Tournament Name', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('wizard_tournament_venue'),
+              controller: _venueCtrl,
+              decoration: const InputDecoration(labelText: 'Venue / Track', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('wizard_tournament_pin'),
+              controller: _pinCtrl,
+              decoration: const InputDecoration(labelText: 'Session PIN (6-digit)', border: OutlineInputBorder()),
+            ),
+          ],
+        );
+      case 1:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Track Lane Configuration', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              children: [4, 6, 8, 10].map((count) {
+                return ChoiceChip(
+                  label: Text('$count Lanes'),
+                  selected: _laneCount == count,
+                  onSelected: (_) => setState(() => _laneCount = count),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+      case 2:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Age / Competition Categories', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _newCatCtrl,
+                    decoration: const InputDecoration(labelText: 'New Category (e.g. Open Men)', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () {
+                    final val = _newCatCtrl.text.trim();
+                    if (val.isNotEmpty && !_categories.contains(val)) {
+                      setState(() {
+                        _categories.add(val);
+                        _selectedCatForNewEvent = val;
+                        _newCatCtrl.clear();
+                      });
+                    }
+                  },
+                  child: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _categories.map((c) {
+                return Chip(
+                  label: Text(c),
+                  onDeleted: _categories.length > 1
+                      ? () => setState(() {
+                            _categories.remove(c);
+                            _eventSpecs.removeWhere((e) => e['category'] == c);
+                            if (!_categories.contains(_selectedCatForNewEvent)) {
+                              _selectedCatForNewEvent = _categories.first;
+                            }
+                          })
+                      : null,
+                );
+              }).toList(),
+            ),
+          ],
+        );
+      case 3:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Events Under Each Category', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _categories.contains(_selectedCatForNewEvent) ? _selectedCatForNewEvent : _categories.first,
+              decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
+              items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedCatForNewEvent = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _newDiscCtrl,
+                    decoration: const InputDecoration(labelText: 'Event (e.g. 200m Dash)', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _newDistCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Meters', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () {
+                    final disc = _newDiscCtrl.text.trim();
+                    final dist = int.tryParse(_newDistCtrl.text.trim()) ?? 100;
+                    if (disc.isNotEmpty) {
+                      setState(() {
+                        _eventSpecs.add({
+                          'category': _selectedCatForNewEvent,
+                          'discipline': disc,
+                          'distance': dist,
+                        });
+                      });
+                    }
+                  },
+                  child: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ..._eventSpecs.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final spec = entry.value;
+              return ListTile(
+                dense: true,
+                title: Text('${spec['category']} — ${spec['discipline']}', style: TextStyle(color: onSurface)),
+                subtitle: Text('${spec['distance']}m', style: const TextStyle(color: TrueLapColors.textMuted)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline, color: TrueLapColors.falseStartRed, size: 18),
+                  onPressed: _eventSpecs.length > 1 ? () => setState(() => _eventSpecs.removeAt(idx)) : null,
+                ),
+              );
+            }),
+          ],
+        );
+      case 4:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Participants (${_participants.length})',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.group_add, size: 16),
+                  label: const Text('Load Sample'),
+                  onPressed: () => setState(_loadSampleParticipants),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _pNameCtrl,
+                    decoration: const InputDecoration(labelText: 'Athlete Name', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _pBibCtrl,
+                    decoration: const InputDecoration(labelText: 'Bib', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () {
+                    final n = _pNameCtrl.text.trim();
+                    final b = _pBibCtrl.text.trim();
+                    if (n.isNotEmpty && b.isNotEmpty) {
+                      setState(() {
+                        _participants.add(
+                          Participant(
+                            id: 'p_${DateTime.now().millisecondsSinceEpoch}',
+                            eventId: '',
+                            organizationId: widget.orgId,
+                            name: n,
+                            gender: 'Open',
+                            dob: '2010-01-01',
+                            teamName: _pTeamCtrl.text.trim().isEmpty ? 'Independent' : _pTeamCtrl.text.trim(),
+                            bibNumber: b,
+                            category: _categories.first,
+                            status: AthleteStatus.checkedIn,
+                            seedTimeSeconds: double.tryParse(_pSeedCtrl.text.trim()),
+                          ),
+                        );
+                        _pNameCtrl.clear();
+                        _pBibCtrl.clear();
+                      });
+                    }
+                  },
+                  child: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ..._participants.take(12).map((p) => ListTile(
+                  dense: true,
+                  leading: CircleAvatar(radius: 14, child: Text(p.bibNumber, style: const TextStyle(fontSize: 10))),
+                  title: Text(p.name, style: TextStyle(color: onSurface, fontSize: 13)),
+                  subtitle: Text('${p.category ?? ''} • ${p.teamName}', style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11)),
+                )),
+          ],
+        );
+      case 5:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Qualification & Seeding Rules', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Expanded(child: Text('Direct Qualifiers per Heat (Q)', style: TextStyle(color: Colors.white))),
+                DropdownButton<int>(
+                  value: _qualifiersPerHeat,
+                  items: [1, 2, 3, 4].map((v) => DropdownMenuItem(value: v, child: Text('$v'))).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _qualifiersPerHeat = v);
+                  },
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                const Expanded(child: Text('Fastest Time Qualifiers (q)', style: TextStyle(color: Colors.white))),
+                DropdownButton<int>(
+                  value: _fastestAdditional,
+                  items: [0, 1, 2, 3, 4].map((v) => DropdownMenuItem(value: v, child: Text('$v'))).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _fastestAdditional = v);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<SeedingMode>(
+              segments: const [
+                ButtonSegment(value: SeedingMode.serpentine, label: Text('Serpentine Seeding')),
+                ButtonSegment(value: SeedingMode.randomWithTeamSeparation, label: Text('Team Separated')),
+              ],
+              selected: {_seedingMode},
+              onSelectionChanged: (s) => setState(() => _seedingMode = s.first),
+            ),
+          ],
+        );
+      case 6:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Generated Heats & Schedule Preview', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 12),
+            ..._previewEvents.map((ev) {
+              final heats = ev.rounds.isNotEmpty ? ev.rounds.first.heats : const <Heat>[];
+              return Card(
+                color: surfaceBg,
+                child: ListTile(
+                  title: Text('${ev.categoryName} — ${ev.discipline}', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                    '${heats.length} Heat(s) • ${heats.fold<int>(0, (sum, h) => sum + h.lanes.length)} Athletes',
+                    style: const TextStyle(color: TrueLapColors.textMuted),
+                  ),
+                ),
+              );
+            }),
+          ],
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+}

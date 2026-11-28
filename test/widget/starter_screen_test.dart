@@ -1,9 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/features/starter/starter_screen.dart';
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('xyz.luan/audioplayers.global'),
+      (call) async => 1,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('xyz.luan/audioplayers'),
+      (call) async => 1,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('flutter_tts'),
+      (call) async => 1,
+    );
+  });
   testWidgets('StarterScreen interactive countdown and false-start recall', (tester) async {
     bool startCalled = false;
     bool falseStartCalled = false;
@@ -70,5 +85,46 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_false_start')));
     await tester.pump();
     expect(falseStartCalled, isTrue);
+  });
+
+  testWidgets('StarterScreen provides Bluetooth speaker audio controls and test pulse', (tester) async {
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StarterScreen(
+          race: race,
+          heat: heat,
+          onStartTriggered: () {},
+          onFalseStartAborted: () {},
+        ),
+      ),
+    );
+
+    // Verify Bluetooth Speaker / PA Horn header is displayed
+    expect(find.textContaining('Bluetooth Speaker Output'), findsOneWidget);
+    expect(find.text('Speaker Output: ON'), findsOneWidget);
+
+    // Tap "Test Voice" button
+    expect(find.byKey(const Key('btn_test_speaker')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_test_speaker')));
+    await tester.pump();
+
+    // Verify feedback
+    expect(find.textContaining('Playing test voice speech'), findsOneWidget);
   });
 }

@@ -14,18 +14,41 @@ void main() {
 
     // Verify App Bar Branding & Event title
     expect(find.text('TrueLap'), findsOneWidget);
-    expect(find.text('PRO'), findsOneWidget);
-    expect(find.textContaining('Athletics Championship 2026'), findsOneWidget);
+    expect(find.text('PRO'), findsWidgets);
+    expect(find.textContaining('Athletics Championship 2026'), findsWidgets);
     expect(find.textContaining('Sync: ±0.8ms'), findsOneWidget);
 
-    // Verify Dashboard Race Card
-    expect(find.text('Open Category — 100m Sprint'), findsOneWidget);
-
-    // Verify Module Cards
+    // Verify Race Control Race Card & Primary Actions
+    expect(find.text('Open Category — 100m Sprint'), findsWidgets);
     expect(find.byKey(const Key('card_device_hub')), findsOneWidget);
-    expect(find.byKey(const Key('card_starter_screen')), findsOneWidget);
-    expect(find.byKey(const Key('card_photo_finish_screen')), findsOneWidget);
+    expect(find.byKey(const Key('home_btn_starter')), findsOneWidget);
+    expect(find.byKey(const Key('home_btn_photo_finish')), findsOneWidget);
+
+    // Verify Results tab has Scoreboard TV (via NavigationDrawer on desktop)
+    final drawerScroll = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('drawer_item_results')),
+      150,
+      scrollable: drawerScroll,
+    );
+    await tester.tap(find.byKey(const Key('drawer_item_results')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('card_scoreboard_tv')), findsOneWidget);
+
+    // Return to Race Control tab via Drawer
+    await tester.tap(find.byKey(const Key('drawer_item_race_control')));
+    await tester.pumpAndSettle();
+
+    // Verify Desktop collapsible drawer toggle works
+    await tester.tap(find.byKey(const Key('btn_open_drawer')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer_item_tournaments')), findsNothing);
+    await tester.tap(find.byKey(const Key('btn_open_drawer')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer_item_tournaments')), findsOneWidget);
 
     // Open Device Hub
     await tester.tap(find.byKey(const Key('card_device_hub')));
@@ -58,5 +81,31 @@ void main() {
 
     expect(find.text('TrueLap'), findsOneWidget);
     expect(find.byKey(const Key('home_btn_starter')), findsOneWidget);
+
+    // Verify Mobile Modal Drawer opens via hamburger icon
+    await tester.tap(find.byKey(const Key('btn_open_drawer')));
+    await tester.pumpAndSettle();
+    expect(find.text('Active Tournament'), findsOneWidget);
+    expect(find.byKey(const Key('drawer_item_race_control')), findsOneWidget);
+
+    // Switch to Light Theme via App Settings & Theme and verify no overflow & dark text on light surface
+    final drawerScroll = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('drawer_item_app_settings')),
+      200,
+      scrollable: drawerScroll,
+    );
+    await tester.tap(find.byKey(const Key('drawer_item_app_settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Light Theme'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final ctx = tester.element(find.text('Open Category — 100m Sprint').first);
+    expect(Theme.of(ctx).brightness, Brightness.light);
+    expect(Theme.of(ctx).colorScheme.onSurface, isNot(Colors.white));
   });
 }

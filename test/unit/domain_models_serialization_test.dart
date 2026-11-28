@@ -192,5 +192,61 @@ void main() {
       expect(restoredObs.elapsedMillis, equals(11425));
       expect(restoredObs.uncertaintyMillis, equals(0.8));
     });
+
+    test('Multi-Tenant Models JSON round-trip (OrganizationMember, EventCategory, TrackConfiguration, DisplaySession)', () {
+      final member = OrganizationMember(
+        userId: 'user_judge_01',
+        organizationId: 'org_athletics_fed',
+        roles: const [OrganizationRole.judge, OrganizationRole.timingOperator],
+        displayName: 'Chief Judge John',
+        email: 'judge@truelap.com',
+        grantedAt: DateTime(2026, 1, 15),
+      );
+      final memberRestored = OrganizationMember.fromJson(member.toJson());
+      expect(memberRestored.userId, equals(member.userId));
+      expect(memberRestored.hasRole(OrganizationRole.judge), isTrue);
+      expect(memberRestored.hasRole(OrganizationRole.owner), isFalse);
+
+      const category = EventCategory(
+        id: 'cat_u16',
+        eventId: 'evt_olympic_2026',
+        name: 'Boys U16',
+        sportType: 'ATHLETICS',
+        ageMinYears: 14,
+        ageMaxYears: 16,
+        genderEligibility: 'M',
+      );
+      final categoryRestored = EventCategory.fromJson(category.toJson());
+      expect(categoryRestored.id, equals('cat_u16'));
+      expect(categoryRestored.ageMaxYears, equals(16));
+
+      const track = TrackConfiguration(
+        id: 'track_1',
+        eventId: 'evt_olympic_2026',
+        trackNumber: 1,
+        name: 'Lane 1',
+        isAvailable: false,
+        assignedTimingDeviceId: 'dev_cam1',
+      );
+      final trackRestored = TrackConfiguration.fromJson(track.toJson());
+      expect(trackRestored.trackNumber, equals(1));
+      expect(trackRestored.isAvailable, isFalse);
+
+      final displaySession = DisplaySession(
+        id: 'disp_stadium_main',
+        eventId: 'evt_olympic_2026',
+        activeRaceId: 'race_100m',
+        activeHeatId: 'heat_1',
+        activeScreenMode: DisplayScreenMode.finalists,
+        autoRotate: true,
+        rotationIntervalSeconds: 12,
+        updatedAt: DateTime(2026, 3, 10, 12, 0),
+      );
+      final displaySessionRestored = DisplaySession.fromJson(displaySession.toJson());
+      expect(displaySessionRestored.id, equals('disp_stadium_main'));
+      expect(displaySessionRestored.activeScreenMode, equals(DisplayScreenMode.finalists));
+      expect(displaySessionRestored.autoRotate, isTrue);
+      expect(displaySessionRestored.rotationIntervalSeconds, equals(12));
+    });
   });
 }

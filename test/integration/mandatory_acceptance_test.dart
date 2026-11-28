@@ -102,6 +102,7 @@ void main() {
             race: race,
             heat: heat,
             cameraSyncEngine: syncEngine,
+            startInLiveCameraMode: false,
             onAdjudicationSubmitted: (evidence) {
               generatedEvidence = evidence;
             },

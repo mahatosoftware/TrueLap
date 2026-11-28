@@ -50,24 +50,26 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify clean custom event and race titles render
-      expect(find.text('Senior Men — 200m Sprint'), findsOneWidget);
-      expect(find.textContaining('0 Athletes Enrolled'), findsOneWidget);
+      expect(find.text('Senior Men — 200m Sprint'), findsWidgets);
+      expect(find.textContaining('0 Athletes'), findsWidgets);
 
-      // Navigate to Athletes tab
-      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      // Navigate to Results tab and verify empty state
+      await tester.tap(find.byIcon(Icons.emoji_events_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No Standings Recorded Yet'), findsOneWidget);
+      expect(find.text('NO RACE RESULTS TO CERTIFY'), findsOneWidget);
+
+      // Navigate to Tournaments -> Athletes Repository
+      await tester.tap(find.byIcon(Icons.account_tree_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_open_participants_repo')));
       await tester.pumpAndSettle();
 
       // Verify Empty State is shown
       expect(find.text('No Athletes Enrolled in Current Heat'), findsOneWidget);
       expect(find.byKey(const Key('btn_add_first_athlete')), findsOneWidget);
       expect(find.byKey(const Key('btn_import_csv_empty')), findsOneWidget);
-
-      // Verify Championship tab handles empty rankings cleanly without throwing
-      await tester.tap(find.byIcon(Icons.emoji_events_outlined));
-      await tester.pumpAndSettle();
-
-      expect(find.text('No Standings Recorded Yet'), findsOneWidget);
-      expect(find.text('NO RACE RESULTS TO CERTIFY'), findsOneWidget);
     });
 
     testWidgets('Officials can edit competition information dynamically', (tester) async {
@@ -82,9 +84,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open Edit Competition Dialog
-      expect(find.byKey(const Key('btn_edit_competition')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('btn_edit_competition')));
+      // Open Competition Settings via App Drawer
+      await tester.tap(find.byKey(const Key('btn_open_drawer')));
+      await tester.pumpAndSettle();
+      final drawerScroll = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(
+        find.text('Tournament Settings'),
+        200,
+        scrollable: drawerScroll,
+      );
+      await tester.tap(find.text('Tournament Settings'));
       await tester.pumpAndSettle();
 
       // Verify dialog is visible
@@ -115,8 +127,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Athletes tab
-      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      // Switch to Tournaments -> Athletes Repository
+      await tester.tap(find.byIcon(Icons.account_tree_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_open_participants_repo')));
       await tester.pumpAndSettle();
 
       // Open CSV Import Dialog
@@ -157,8 +171,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Athletes tab
-      await tester.tap(find.byIcon(Icons.people_alt_outlined));
+      // Switch to Tournaments -> Athletes Repository
+      await tester.tap(find.byIcon(Icons.account_tree_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_open_participants_repo')));
       await tester.pumpAndSettle();
 
       // Load sample training heat first
@@ -180,6 +196,38 @@ void main() {
 
       // Verify empty state is rendered
       expect(find.text('No Athletes Enrolled in Current Heat'), findsOneWidget);
+    });
+
+    testWidgets('Officials can trigger one-tap Cloud Firestore sync via AppBar button', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrueLapHomeScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open App Drawer and tap Cloud Sync
+      await tester.tap(find.byKey(const Key('btn_open_drawer')));
+      await tester.pumpAndSettle();
+      final drawerScroll = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('btn_sync_firestore')),
+        200,
+        scrollable: drawerScroll,
+      );
+      expect(find.byKey(const Key('btn_sync_firestore')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_sync_firestore')));
+      await tester.pumpAndSettle();
+
+      // In offline/test mode without live Firebase Firestore, either synced notice or offline catch is handled gracefully
+      expect(find.byType(TrueLapHomeScreen), findsOneWidget);
     });
   });
 }

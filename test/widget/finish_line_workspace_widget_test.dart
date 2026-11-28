@@ -88,6 +88,7 @@ void main() {
           race: race,
           heat: heat,
           cameraSyncEngine: syncEngine,
+          startInLiveCameraMode: false,
           onAdjudicationSubmitted: (evidence) {
             submittedEvidence = evidence;
           },
@@ -196,6 +197,7 @@ void main() {
           race: race,
           heat: heat,
           cameraSyncEngine: syncEngine,
+          startInLiveCameraMode: false,
           onAdjudicationSubmitted: (evidence) {
             submittedEvidence = evidence;
           },
@@ -364,15 +366,7 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify initial Scrubber mode
-    expect(find.byKey(const Key('btn_switch_to_scrubber')), findsOneWidget);
-    expect(find.byKey(const Key('btn_switch_to_live_cam')), findsOneWidget);
-
-    // Switch to Live Camera mode via top pill
-    await tester.tap(find.byKey(const Key('btn_switch_to_live_cam')));
-    await tester.pumpAndSettle();
-
-    // Verify Live Camera elements are visible
+    // Verify Live Camera elements are visible by default
     expect(find.textContaining('LIVE CAMERA:'), findsOneWidget);
     expect(find.byKey(const Key('btn_capture_finish_frame')), findsOneWidget);
 
@@ -380,11 +374,11 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_capture_finish_frame')));
     await tester.pumpAndSettle();
 
-    // After capture, should seamlessly return to Scrubber mode for adjudication
+    // After capture, shows timecode and Live Camera return button
     expect(find.textContaining('TIMECODE:'), findsOneWidget);
+    expect(find.byKey(const Key('btn_back_to_live_cam')), findsOneWidget);
 
-    // Toggle camera mode via AppBar action button
-    await tester.tap(find.byKey(const Key('btn_toggle_camera_mode')));
+    await tester.tap(find.byKey(const Key('btn_back_to_live_cam')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('LIVE CAMERA:'), findsOneWidget);

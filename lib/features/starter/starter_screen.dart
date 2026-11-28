@@ -3,11 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/features/starter/starter_sound_engine.dart';
+
 class StarterScreen extends StatefulWidget {
   final Race race;
   final Heat heat;
   final VoidCallback onStartTriggered;
   final VoidCallback onFalseStartAborted;
+  final StarterSoundEngine? soundEngine;
+  final Stream<List<Map<String, dynamic>>>? finishCameraPresenceStream;
 
   const StarterScreen({
     super.key,
@@ -15,6 +23,8 @@ class StarterScreen extends StatefulWidget {
     required this.heat,
     required this.onStartTriggered,
     required this.onFalseStartAborted,
+    this.soundEngine,
+    this.finishCameraPresenceStream,
   });
 
   @override
@@ -24,29 +34,69 @@ class StarterScreen extends StatefulWidget {
 class _StarterScreenState extends State<StarterScreen> {
   int _countdownPhase = 0; // 0 = Idle, 1 = On Your Marks, 2 = Set, 3 = Started
   Timer? _countdownTimer;
+  late final StarterSoundEngine _soundEngine;
+  bool _isAudioArmed = true;
+  StreamSubscription<List<Map<String, dynamic>>>? _presenceSub;
+  List<Map<String, dynamic>> _activeCameras = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _soundEngine = widget.soundEngine ?? StarterSoundEngine();
+    if (widget.finishCameraPresenceStream != null) {
+      _presenceSub = widget.finishCameraPresenceStream!.listen((list) {
+        final now = DateTime.now();
+        final openCams = list.where((item) {
+          if (item['isOpen'] != true) return false;
+          final updated = DateTime.tryParse(item['updatedAt'] as String? ?? '');
+          if (updated == null) return true;
+          return now.difference(updated).inSeconds <= 35;
+        }).toList();
+        if (mounted) {
+          setState(() => _activeCameras = openCams);
+        }
+      });
+    }
+  }
 
   void _onMarksPressed() {
     setState(() => _countdownPhase = 1);
+    if (_isAudioArmed) {
+      _soundEngine.speakMarks();
+    }
   }
 
   void _onSetPressed() {
     setState(() => _countdownPhase = 2);
+    if (_isAudioArmed) {
+      _soundEngine.speakSet();
+    }
   }
 
   void _onStartPressed() {
     setState(() => _countdownPhase = 3);
+    if (_isAudioArmed) {
+      _soundEngine.playStartSignal();
+    }
     widget.onStartTriggered();
   }
 
   void _onRecallPressed() {
     setState(() => _countdownPhase = 0);
     _countdownTimer?.cancel();
+    if (_isAudioArmed) {
+      _soundEngine.speakRecall();
+    }
     widget.onFalseStartAborted();
   }
 
   @override
   void dispose() {
+    _presenceSub?.cancel();
     _countdownTimer?.cancel();
+    if (widget.soundEngine == null) {
+      _soundEngine.dispose();
+    }
     super.dispose();
   }
 
@@ -59,10 +109,38 @@ class _StarterScreenState extends State<StarterScreen> {
         title: Text('${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber}'),
         actions: [
           Container(
-            margin: const EdgeInsets.only(right: 16),
+            margin: const EdgeInsets.only(right: 8),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: TrueLapColors.emeraldVerified.withOpacity(0.2),
+              color: TrueLapColors.cyanAccent.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: TrueLapColors.cyanAccent.withValues(alpha: 0.5)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _isAudioArmed ? Icons.bluetooth_audio : Icons.volume_off,
+                  color: _isAudioArmed ? TrueLapColors.cyanAccent : Colors.white60,
+                  size: 16,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  _isAudioArmed ? 'Speaker Output: ON' : 'Audio: MUTED',
+                  style: TextStyle(
+                    color: _isAudioArmed ? TrueLapColors.cyanAccent : Colors.white60,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.only(right: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: TrueLapColors.emeraldVerified.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: TrueLapColors.emeraldVerified),
             ),
@@ -101,6 +179,147 @@ class _StarterScreenState extends State<StarterScreen> {
                     );
                   }).toList(),
                 ),
+              ),
+            ),
+
+            // Finish Line Volunteer Live Presence Banner
+            if (widget.finishCameraPresenceStream != null)
+              Container(
+                key: const Key('finish_camera_presence_banner'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                color: _activeCameras.isNotEmpty
+                    ? TrueLapColors.emeraldVerified.withValues(alpha: 0.16)
+                    : TrueLapColors.amberWarning.withValues(alpha: 0.14),
+                child: Row(
+                  children: [
+                    Icon(
+                      _activeCameras.isNotEmpty ? Icons.videocam : Icons.videocam_off,
+                      color: _activeCameras.isNotEmpty ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _activeCameras.isNotEmpty
+                            ? 'Finish Camera Open: ${_activeCameras.map((c) => '${c['operatorName'] ?? 'Volunteer'}${c['isRecording'] == true ? ' (REC)' : (c['isArmed'] == true ? ' (ARMED)' : '')}').join(', ')}'
+                            : 'Waiting for Finish Line Volunteer to open Photo-Finish page...',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: _activeCameras.isNotEmpty ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            // Bluetooth Speaker & Spoken Voice Output Banner
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: const Color(0xFF0F172A),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.bluetooth_audio, color: TrueLapColors.cyanAccent, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Bluetooth Speaker Output (Spoken Voice & Gun)',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('btn_test_speaker'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: TrueLapColors.cyanAccent,
+                          side: const BorderSide(color: TrueLapColors.cyanAccent),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        ),
+                        icon: const Icon(Icons.record_voice_over, size: 14),
+                        label: const Text('Test Voice', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          _soundEngine.playTestOutput();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Playing test voice speech to linked Bluetooth speaker / PA horn.'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        icon: Icon(_isAudioArmed ? Icons.volume_up : Icons.volume_off, color: Colors.white70, size: 20),
+                        tooltip: _isAudioArmed ? 'Mute Sounds' : 'Unmute Sounds',
+                        onPressed: () {
+                          setState(() {
+                            _isAudioArmed = !_isAudioArmed;
+                            _soundEngine.setMuted(!_isAudioArmed);
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Text(
+                        'Starter Mode:',
+                        style: TextStyle(fontSize: 11, color: TrueLapColors.textMuted, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() => _soundEngine.setAudioMode(StarterAudioMode.spokenVoice));
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _soundEngine.audioMode == StarterAudioMode.spokenVoice
+                                ? TrueLapColors.electricBlue
+                                : const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _soundEngine.audioMode == StarterAudioMode.spokenVoice
+                                  ? TrueLapColors.cyanAccent
+                                  : const Color(0xFF334155),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Text('Spoken Voice ("On your marks", "Set")', style: TextStyle(fontSize: 10, color: Colors.white)),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() => _soundEngine.setAudioMode(StarterAudioMode.electronicTonesOnly));
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _soundEngine.audioMode == StarterAudioMode.electronicTonesOnly
+                                ? TrueLapColors.electricBlue
+                                : const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _soundEngine.audioMode == StarterAudioMode.electronicTonesOnly
+                                  ? TrueLapColors.cyanAccent
+                                  : const Color(0xFF334155),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Text('Electronic Tones', style: TextStyle(fontSize: 10, color: Colors.white)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
 
@@ -168,13 +387,19 @@ class _StarterScreenState extends State<StarterScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                         onPressed: _countdownPhase >= 2 ? _onStartPressed : null,
-                        child: const Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.flash_on, size: 48, color: Colors.white),
-                            SizedBox(height: 8),
-                            Text('START GUN (T0 LOCK)', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
-                          ],
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.flash_on, size: 36, color: Colors.white),
+                              SizedBox(height: 4),
+                              Text('START GUN (T0 LOCK)', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                              SizedBox(height: 2),
+                              Text('Sound played to Bluetooth speaker & strobe flashed', style: TextStyle(fontSize: 11, color: Colors.white70)),
+                            ],
+                          ),
                         ),
                       ),
                     ),

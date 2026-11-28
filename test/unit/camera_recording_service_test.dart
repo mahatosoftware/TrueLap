@@ -29,6 +29,8 @@ void main() {
       // System must clamp to validated hardware max FPS (120), never falsely advertising 240
       expect(session.configuredFps, equals(120));
       expect(session.state, equals(VideoRecordingState.bufferingPreRace));
+      expect(session.storeLocallyOnly, isTrue);
+      expect(session.localFilePath, contains('/storage/truelap/'));
     });
 
     test('Validates storage capacity and flags warning if below safe threshold', () {

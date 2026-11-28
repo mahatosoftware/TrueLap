@@ -11,6 +11,7 @@ class CertificateGenerator {
     required RankedAthlete athlete,
     required String refereeName,
     required String refereeSignatureHash,
+    double? windSpeedMps,
   }) async {
     final pdf = pw.Document();
 
@@ -83,7 +84,7 @@ class CertificateGenerator {
                     ),
                     pw.SizedBox(height: 6),
                     pw.Text(
-                      'Official Electronic Timing: ${athlete.formattedTime} seconds',
+                      'Official Electronic Timing: ${athlete.formattedTime} seconds${windSpeedMps != null ? ' (Wind: ${windSpeedMps >= 0 ? '+' : ''}${windSpeedMps.toStringAsFixed(1)} m/s)' : ''}',
                       style: pw.TextStyle(
                         fontSize: 18,
                         fontWeight: pw.FontWeight.bold,

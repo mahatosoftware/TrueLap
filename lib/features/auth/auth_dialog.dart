@@ -5,23 +5,27 @@ import 'package:truelap/core/theme/app_theme.dart';
 class AuthDialog extends StatefulWidget {
   final FirebaseAuthService authService;
   final VoidCallback? onAuthSuccess;
+  final VoidCallback? onSyncRequested;
 
   const AuthDialog({
     super.key,
     required this.authService,
     this.onAuthSuccess,
+    this.onSyncRequested,
   });
 
   static Future<void> show(
     BuildContext context, {
     required FirebaseAuthService authService,
     VoidCallback? onAuthSuccess,
+    VoidCallback? onSyncRequested,
   }) {
     return showDialog(
       context: context,
       builder: (_) => AuthDialog(
         authService: authService,
         onAuthSuccess: onAuthSuccess,
+        onSyncRequested: onSyncRequested,
       ),
     );
   }
@@ -186,7 +190,22 @@ class _AuthDialogState extends State<AuthDialog> {
             ],
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        ElevatedButton.icon(
+          key: const Key('btn_sync_firestore_dialog'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: TrueLapColors.emeraldVerified,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+          icon: const Icon(Icons.cloud_upload, size: 18),
+          label: const Text('SYNC ALL COMPETITION DATA TO FIRESTORE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onSyncRequested?.call();
+          },
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(

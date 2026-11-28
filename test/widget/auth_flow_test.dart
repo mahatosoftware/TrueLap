@@ -38,10 +38,21 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify user is transitioned to TrueLapHomeScreen
-    expect(find.textContaining('Athletics Championship 2026'), findsOneWidget);
-    expect(find.byKey(const Key('btn_logout')), findsOneWidget);
+    expect(find.textContaining('Athletics Championship 2026'), findsWidgets);
+    expect(find.byKey(const Key('btn_open_drawer')), findsOneWidget);
 
-    // 5. Test Logout Flow
+    // 5. Test Logout Flow via App Drawer
+    await tester.tap(find.byKey(const Key('btn_open_drawer')));
+    await tester.pumpAndSettle();
+    final drawerScrollable = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('btn_logout')),
+      200,
+      scrollable: drawerScrollable,
+    );
     await tester.tap(find.byKey(const Key('btn_logout')));
     await tester.pumpAndSettle();
 

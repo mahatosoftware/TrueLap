@@ -18,7 +18,7 @@ class FirestoreService {
   }
 
   // -------------------------------------------------------------
-  // ORGANIZATIONS
+  // ORGANIZATIONS & MEMBERS
   // -------------------------------------------------------------
   Future<void> saveOrganization(Organization org) async {
     final firestore = _firestore;
@@ -38,6 +38,194 @@ class FirestoreService {
     final doc = await firestore.collection('organizations').doc(orgId).get();
     if (!doc.exists || doc.data() == null) return null;
     return Organization.fromJson(doc.data()!);
+  }
+
+  Stream<List<OrganizationMember>> streamOrganizationMembers(String orgId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value([]);
+    return firestore
+        .collection('organizations')
+        .doc(orgId)
+        .collection('members')
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => OrganizationMember.fromJson(doc.data()))
+            .toList());
+  }
+
+  Future<void> saveOrganizationMember(OrganizationMember member) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('organizations')
+        .doc(member.organizationId)
+        .collection('members')
+        .doc(member.userId)
+        .set(member.toJson(), SetOptions(merge: true));
+  }
+
+  // -------------------------------------------------------------
+  // CENTRAL PARTICIPANT REGISTRY (ORGANIZATION-WIDE)
+  // -------------------------------------------------------------
+  Stream<List<Participant>> streamCentralParticipants(String orgId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value([]);
+    return firestore
+        .collection('organizations')
+        .doc(orgId)
+        .collection('participants')
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => Participant.fromJson(doc.data()))
+            .toList());
+  }
+
+  Future<void> saveCentralParticipant(Participant participant) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    final orgId = participant.organizationId;
+    if (orgId == null || orgId.isEmpty) return;
+    await firestore
+        .collection('organizations')
+        .doc(orgId)
+        .collection('participants')
+        .doc(participant.id)
+        .set(participant.toJson(), SetOptions(merge: true));
+  }
+
+  Future<void> bulkImportParticipants(String orgId, List<Participant> participants) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    final batch = firestore.batch();
+    for (final p in participants) {
+      final docRef = firestore
+          .collection('organizations')
+          .doc(orgId)
+          .collection('participants')
+          .doc(p.id);
+      batch.set(docRef, p.copyWith(organizationId: orgId).toJson(), SetOptions(merge: true));
+    }
+    await batch.commit();
+  }
+
+  // -------------------------------------------------------------
+  // EVENT CATEGORIES
+  // -------------------------------------------------------------
+  Stream<List<EventCategory>> streamEventCategories(String eventId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value([]);
+    return firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('categories')
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => EventCategory.fromJson(doc.data()))
+            .toList());
+  }
+
+  Future<void> saveEventCategory(EventCategory category) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('events')
+        .doc(category.eventId)
+        .collection('categories')
+        .doc(category.id)
+        .set(category.toJson(), SetOptions(merge: true));
+  }
+
+  // -------------------------------------------------------------
+  // TRACK CONFIGURATIONS
+  // -------------------------------------------------------------
+  Stream<List<TrackConfiguration>> streamTrackConfigurations(String eventId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value([]);
+    return firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('track_configurations')
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => TrackConfiguration.fromJson(doc.data()))
+            .toList());
+  }
+
+  Future<void> saveTrackConfiguration(TrackConfiguration trackConfig) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('events')
+        .doc(trackConfig.eventId)
+        .collection('track_configurations')
+        .doc(trackConfig.id)
+        .set(trackConfig.toJson(), SetOptions(merge: true));
+  }
+
+  // -------------------------------------------------------------
+  // DISPLAY SESSIONS & OPERATOR CONSOLE
+  // -------------------------------------------------------------
+  Stream<List<DisplaySession>> streamDisplaySessions(String eventId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value([]);
+    return firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('display_sessions')
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => DisplaySession.fromJson(doc.data()))
+            .toList());
+  }
+
+  Stream<DisplaySession?> streamDisplaySession(String eventId, String sessionId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value(null);
+    return firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('display_sessions')
+        .doc(sessionId)
+        .snapshots()
+        .map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return DisplaySession.fromJson(doc.data()!);
+    });
+  }
+
+  Future<void> saveDisplaySession(DisplaySession displaySession) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('events')
+        .doc(displaySession.eventId)
+        .collection('display_sessions')
+        .doc(displaySession.id)
+        .set(displaySession.toJson(), SetOptions(merge: true));
+  }
+
+  Future<void> updateDisplaySessionScreenMode({
+    required String eventId,
+    required String sessionId,
+    required DisplayScreenMode screenMode,
+    String? currentRaceId,
+    String? currentHeatId,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    final Map<String, dynamic> updates = {
+      'screenMode': screenMode.name,
+      'lastUpdatedAt': DateTime.now().toIso8601String(),
+    };
+    if (currentRaceId != null) updates['currentRaceId'] = currentRaceId;
+    if (currentHeatId != null) updates['currentHeatId'] = currentHeatId;
+
+    await firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('display_sessions')
+        .doc(sessionId)
+        .update(updates);
   }
 
   // -------------------------------------------------------------
@@ -211,6 +399,53 @@ class FirestoreService {
         .collection('device_sessions')
         .doc(session.deviceId)
         .set(session.toJson(), SetOptions(merge: true));
+  }
+
+  Future<void> removeDeviceSession(String eventId, String deviceId) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('device_sessions')
+        .doc(deviceId)
+        .delete();
+  }
+
+  Future<void> setFinishCameraPresence({
+    required String eventId,
+    required String deviceId,
+    required String operatorName,
+    required bool isOpen,
+    required bool isArmed,
+    required bool isRecording,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('finish_camera_presence')
+        .doc(deviceId)
+        .set({
+      'deviceId': deviceId,
+      'operatorName': operatorName,
+      'isOpen': isOpen,
+      'isArmed': isArmed,
+      'isRecording': isRecording,
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
+  Stream<List<Map<String, dynamic>>> streamFinishCameraPresence(String eventId) {
+    final firestore = _firestore;
+    if (firestore == null) return Stream.value([]);
+    return firestore
+        .collection('events')
+        .doc(eventId)
+        .collection('finish_camera_presence')
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.data()).toList());
   }
 
   // -------------------------------------------------------------
