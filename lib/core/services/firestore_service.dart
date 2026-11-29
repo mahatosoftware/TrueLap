@@ -40,6 +40,19 @@ class FirestoreService {
     return Organization.fromJson(doc.data()!);
   }
 
+  Future<List<Organization>> fetchOrganizations() async {
+    final firestore = _firestore;
+    if (firestore == null) return [];
+    try {
+      final snap = await firestore.collection('organizations').get();
+      return snap.docs
+          .map((doc) => Organization.fromJson(doc.data()))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Stream<List<OrganizationMember>> streamOrganizationMembers(String orgId) {
     final firestore = _firestore;
     if (firestore == null) return Stream.value([]);

@@ -177,9 +177,15 @@ void main() {
       await tester.tap(find.byKey(const Key('btn_open_participants_repo')));
       await tester.pumpAndSettle();
 
-      // Load sample training heat first
-      expect(find.byKey(const Key('btn_load_sample_empty')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('btn_load_sample_empty')));
+      // Import a heat via CSV first
+      expect(find.byKey(const Key('btn_import_csv_empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_import_csv_empty')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Lane,Bib,Name,Team\n1,501,Usain Bolt,Kingston Club',
+      );
+      await tester.tap(find.text('Import Roster'));
       await tester.pumpAndSettle();
 
       // Open popup menu and tap Clear Roster

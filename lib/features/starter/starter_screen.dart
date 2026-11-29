@@ -36,6 +36,7 @@ class StarterScreen extends StatefulWidget {
 class _StarterScreenState extends State<StarterScreen> {
   int _countdownPhase = 0; // 0 = Idle, 1 = On Your Marks, 2 = Set, 3 = Started
   Timer? _countdownTimer;
+  Timer? _cameraRefreshTimer;
   late final StarterSoundEngine _soundEngine;
   bool _isAudioArmed = true;
   StreamSubscription<List<Map<String, dynamic>>>? _presenceSub;
@@ -63,13 +64,18 @@ class _StarterScreenState extends State<StarterScreen> {
         final isKnownRegistered = devId != null &&
             (_registeredDeviceIds.contains(devId) ||
                 _firestoreRegisteredDeviceIds.contains(devId));
-        if (!isKnownRegistered) {
+        final opName = (item['operatorName'] as String?)?.trim().toLowerCase();
+        final isOperatorMatch = opName != null &&
+            opName.isNotEmpty &&
+            _registeredCameraLabels.values.any((lbl) => lbl.trim().toLowerCase() == opName);
+
+        if (!isKnownRegistered && !isOperatorMatch) {
           return false;
         }
       }
       final updated = DateTime.tryParse(item['updatedAt'] as String? ?? '');
       if (updated == null) return true;
-      return now.difference(updated).abs().inSeconds <= 120;
+      return now.difference(updated).abs().inSeconds <= 180;
     }).toList();
   }
 
@@ -121,6 +127,11 @@ class _StarterScreenState extends State<StarterScreen> {
           setState(() {});
         }
       });
+      _cameraRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted) {
+          setState(() => _recomputeActiveCameras());
+        }
+      });
     }
   }
 
@@ -158,6 +169,7 @@ class _StarterScreenState extends State<StarterScreen> {
   @override
   void dispose() {
     _presenceSub?.cancel();
+    _cameraRefreshTimer?.cancel();
     _regSub?.cancel();
     _sessionSub?.cancel();
     _countdownTimer?.cancel();
@@ -307,7 +319,11 @@ class _StarterScreenState extends State<StarterScreen> {
                                         ),
                                       ),
                                     for (final entry in _registeredCameraLabels.entries)
-                                      if (!_activeCameras.any((c) => c['deviceId'] == entry.key))
+                                      if (!_activeCameras.any((c) =>
+                                          c['deviceId'] == entry.key ||
+                                          (c['operatorName'] != null &&
+                                              c['operatorName'].toString().trim().toLowerCase() ==
+                                                  entry.value.trim().toLowerCase())))
                                         Padding(
                                           padding: const EdgeInsets.only(bottom: 2),
                                           child: Text(

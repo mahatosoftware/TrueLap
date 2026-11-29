@@ -67,7 +67,9 @@ class AccessDeniedScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Access Denied'),
       ),
-      body: Center(
+      body: SafeArea(
+        top: false,
+        child: Center(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Column(
@@ -125,6 +127,7 @@ class AccessDeniedScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

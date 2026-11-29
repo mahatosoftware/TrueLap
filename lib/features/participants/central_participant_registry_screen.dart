@@ -43,7 +43,9 @@ class _CentralParticipantRegistryScreenState extends State<CentralParticipantReg
           ),
         ],
       ),
-      body: StreamBuilder<List<Participant>>(
+      body: SafeArea(
+        top: false,
+        child: StreamBuilder<List<Participant>>(
         stream: widget.firestoreService.streamCentralParticipants(widget.organizationId),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -84,6 +86,7 @@ class _CentralParticipantRegistryScreenState extends State<CentralParticipantReg
             ],
           );
         },
+      ),
       ),
     );
   }

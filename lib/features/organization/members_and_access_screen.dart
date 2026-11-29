@@ -112,13 +112,16 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
           ),
         ],
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildMembersTab(),
-          _buildInvitationsTab(),
-          _buildCustomRolesTab(),
-        ],
+      body: SafeArea(
+        top: false,
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildMembersTab(),
+            _buildInvitationsTab(),
+            _buildCustomRolesTab(),
+          ],
+        ),
       ),
     );
   }

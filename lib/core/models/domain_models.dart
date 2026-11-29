@@ -111,6 +111,13 @@ class Organization {
   final String? logoUrl;
   final String address;
   final DateTime createdAt;
+  final String joinCode;
+  final List<String> memberIds;
+  final List<String> pendingMemberIds;
+  final List<String> adminIds;
+  final List<String> oneTimeCodes;
+  final String createdBy;
+  final bool isPendingDelete;
 
   const Organization({
     required this.id,
@@ -119,7 +126,51 @@ class Organization {
     this.logoUrl,
     required this.address,
     required this.createdAt,
+    this.joinCode = '',
+    this.memberIds = const [],
+    this.pendingMemberIds = const [],
+    this.adminIds = const [],
+    this.oneTimeCodes = const [],
+    this.createdBy = '',
+    this.isPendingDelete = false,
   });
+
+  String get effectiveJoinCode =>
+      joinCode.isNotEmpty ? joinCode : id.toUpperCase();
+
+  String get qrPayload =>
+      'truelap://org/join?orgId=$id&code=$effectiveJoinCode&name=${Uri.encodeComponent(name)}';
+
+  Organization copyWith({
+    String? id,
+    String? name,
+    String? type,
+    String? logoUrl,
+    String? address,
+    DateTime? createdAt,
+    String? joinCode,
+    List<String>? memberIds,
+    List<String>? pendingMemberIds,
+    List<String>? adminIds,
+    List<String>? oneTimeCodes,
+    String? createdBy,
+    bool? isPendingDelete,
+  }) =>
+      Organization(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        type: type ?? this.type,
+        logoUrl: logoUrl ?? this.logoUrl,
+        address: address ?? this.address,
+        createdAt: createdAt ?? this.createdAt,
+        joinCode: joinCode ?? this.joinCode,
+        memberIds: memberIds ?? this.memberIds,
+        pendingMemberIds: pendingMemberIds ?? this.pendingMemberIds,
+        adminIds: adminIds ?? this.adminIds,
+        oneTimeCodes: oneTimeCodes ?? this.oneTimeCodes,
+        createdBy: createdBy ?? this.createdBy,
+        isPendingDelete: isPendingDelete ?? this.isPendingDelete,
+      );
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -128,15 +179,29 @@ class Organization {
     'logoUrl': logoUrl,
     'address': address,
     'createdAt': createdAt.toIso8601String(),
+    'joinCode': joinCode,
+    'memberIds': memberIds,
+    'pendingMemberIds': pendingMemberIds,
+    'adminIds': adminIds,
+    'oneTimeCodes': oneTimeCodes,
+    'createdBy': createdBy,
+    'isPendingDelete': isPendingDelete,
   };
 
   factory Organization.fromJson(Map<String, dynamic> json) => Organization(
-    id: json['id'] as String,
-    name: json['name'] as String,
-    type: json['type'] as String,
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    type: json['type'] as String? ?? 'Club',
     logoUrl: json['logoUrl'] as String?,
-    address: json['address'] as String,
-    createdAt: DateTime.parse(json['createdAt'] as String),
+    address: json['address'] as String? ?? '',
+    createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+    joinCode: (json['joinCode'] as String? ?? '').toUpperCase(),
+    memberIds: (json['memberIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+    pendingMemberIds: (json['pendingMemberIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+    adminIds: (json['adminIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+    oneTimeCodes: (json['oneTimeCodes'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+    createdBy: json['createdBy'] as String? ?? '',
+    isPendingDelete: json['isPendingDelete'] as bool? ?? false,
   );
 }
 

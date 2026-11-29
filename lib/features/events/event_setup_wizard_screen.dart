@@ -9,12 +9,14 @@ class EventSetupWizardScreen extends StatefulWidget {
   final String organizationId;
   final String organizationName;
   final FirestoreService firestoreService;
+  final bool isProductionMode;
 
   const EventSetupWizardScreen({
     super.key,
     required this.organizationId,
     required this.organizationName,
     required this.firestoreService,
+    this.isProductionMode = false,
   });
 
   @override
@@ -25,8 +27,8 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
   int _currentStep = 0;
 
   // Step 1: Event Details
-  final _nameCtrl = TextEditingController(text: 'Inter-School Athletics Championship');
-  final _venueCtrl = TextEditingController(text: 'National Stadium Track A');
+  final _nameCtrl = TextEditingController();
+  final _venueCtrl = TextEditingController();
   final _pinCtrl = TextEditingController(text: Tournament.generateSessionPin());
   String _eventType = 'Athletics Meet';
   int _laneCount = 8;
@@ -37,12 +39,8 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
   late List<bool> _laneAvailability;
 
   // Step 3: Categories & Races
-  final List<String> _categories = ['Boys U16', 'Girls U16', 'Boys U14', 'Girls U14'];
-  final List<Map<String, String>> _configuredRaces = [
-    {'category': 'Boys U16', 'discipline': '100m Sprint', 'distance': '100'},
-    {'category': 'Girls U16', 'discipline': '100m Sprint', 'distance': '100'},
-    {'category': 'Boys U16', 'discipline': '200m Dash', 'distance': '200'},
-  ];
+  final List<String> _categories = [];
+  final List<Map<String, String>> _configuredRaces = [];
 
   // Step 4: Athletes allocated per category
   final Map<String, List<Participant>> _allocatedAthletes = {};
@@ -68,12 +66,25 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
   @override
   void initState() {
     super.initState();
+    if (!widget.isProductionMode) {
+      _nameCtrl.text = 'Inter-School Athletics Championship';
+      _venueCtrl.text = 'National Stadium Track A';
+      _categories.addAll(['Boys U16', 'Girls U16', 'Boys U14', 'Girls U14']);
+      _configuredRaces.addAll([
+        {'category': 'Boys U16', 'discipline': '100m Sprint', 'distance': '100'},
+        {'category': 'Girls U16', 'discipline': '100m Sprint', 'distance': '100'},
+        {'category': 'Boys U16', 'discipline': '200m Dash', 'distance': '200'},
+      ]);
+    }
     _laneAvailability = List.generate(_laneCount, (_) => true);
     _loadCentralAthletes();
   }
 
   Future<void> _loadCentralAthletes() async {
-    // Populate starter templates for allocation
+    if (widget.isProductionMode) {
+      _allocatedAthletes.clear();
+      return;
+    }
     _allocatedAthletes['Boys U16'] = [
       Participant(id: 'p1', eventId: '', organizationId: widget.organizationId, name: 'Arjun Sharma', bibNumber: '101', gender: 'M', dob: '2008-01-01', teamName: 'Red House', category: 'Boys U16', seedTimeSeconds: 11.45),
       Participant(id: 'p2', eventId: '', organizationId: widget.organizationId, name: 'Rahul Verma', bibNumber: '102', gender: 'M', dob: '2008-02-01', teamName: 'Blue House', category: 'Boys U16', seedTimeSeconds: 11.80),
@@ -86,7 +97,6 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
       Participant(id: 'p9', eventId: '', organizationId: widget.organizationId, name: 'Rohan Mehra', bibNumber: '109', gender: 'M', dob: '2008-09-01', teamName: 'Red House', category: 'Boys U16', seedTimeSeconds: 12.80),
       Participant(id: 'p10', eventId: '', organizationId: widget.organizationId, name: 'Nikhil Das', bibNumber: '110', gender: 'M', dob: '2008-10-01', teamName: 'Blue House', category: 'Boys U16', seedTimeSeconds: 12.95),
     ];
-
     _allocatedAthletes['Girls U16'] = [
       Participant(id: 'g1', eventId: '', organizationId: widget.organizationId, name: 'Priya Sen', bibNumber: '201', gender: 'F', dob: '2008-01-01', teamName: 'Green House', category: 'Girls U16', seedTimeSeconds: 12.30),
       Participant(id: 'g2', eventId: '', organizationId: widget.organizationId, name: 'Sneha Patel', bibNumber: '202', gender: 'F', dob: '2008-02-01', teamName: 'Gold House', category: 'Girls U16', seedTimeSeconds: 12.60),
@@ -124,7 +134,9 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
       appBar: AppBar(
         title: const Text('Event Setup Wizard'),
       ),
-      body: Stepper(
+      body: SafeArea(
+        top: false,
+        child: Stepper(
         currentStep: _currentStep,
         type: StepperType.horizontal,
         onStepContinue: () {
@@ -151,6 +163,7 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
           Step(title: const Text('Athletes'), isActive: _currentStep >= 3, content: _buildAthletesStep()),
           Step(title: const Text('Heats'), isActive: _currentStep >= 4, content: _buildHeatsStep()),
         ],
+      ),
       ),
     );
   }
@@ -295,23 +308,34 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        ..._configuredRaces.map((r) {
-          return Card(
-            color: TrueLapColors.darkSurface,
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading: const Icon(Icons.directions_run, color: TrueLapColors.cyanAccent),
-              title: Text('${r['category']} — ${r['discipline']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${r['distance']} Meters • Qualification: Top 2 + 4 Fastest'),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline, color: TrueLapColors.textMuted),
-                onPressed: () {
-                  setState(() => _configuredRaces.remove(r));
-                },
+        if (_configuredRaces.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: Text(
+                'No races configured yet. Tap "Add Race" above to configure competition categories.',
+                style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
               ),
             ),
-          );
-        }),
+          )
+        else
+          ..._configuredRaces.map((r) {
+            return Card(
+              color: TrueLapColors.darkSurface,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: const Icon(Icons.directions_run, color: TrueLapColors.cyanAccent),
+                title: Text('${r['category']} — ${r['discipline']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${r['distance']} Meters • Qualification: Top 2 + 4 Fastest'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline, color: TrueLapColors.textMuted),
+                  onPressed: () {
+                    setState(() => _configuredRaces.remove(r));
+                  },
+                ),
+              ),
+            );
+          }),
       ],
     );
   }
@@ -323,11 +347,22 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
         const Text('Central Repository Allocation', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         const Text(
-          'Athletes loaded from central organization repository and allocated to active event categories.',
+          'Athletes loaded from organization repository and allocated to active event categories.',
           style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
         ),
         const SizedBox(height: 16),
-        ..._allocatedAthletes.entries.map((entry) {
+        if (_allocatedAthletes.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: Text(
+                'No athletes allocated yet. Add athletes to categories to generate heats.',
+                style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
+              ),
+            ),
+          )
+        else
+          ..._allocatedAthletes.entries.map((entry) {
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),

@@ -100,7 +100,9 @@ class _ResultDisplayOperatorDashboardState extends State<ResultDisplayOperatorDa
               ],
             ),
           ),
-          body: Column(
+          body: SafeArea(
+            top: false,
+            child: Column(
             children: [
               // Metric counters
               _buildMetricsBar(pendingItems.length, displayingItems.length, completedItems.length, holdOrFailedItems.length),
@@ -122,6 +124,7 @@ class _ResultDisplayOperatorDashboardState extends State<ResultDisplayOperatorDa
                 ),
               ),
             ],
+          ),
           ),
         );
       },

@@ -113,7 +113,7 @@ class DeviceSessionRegistry with ChangeNotifier {
     try {
       if (!kIsWeb) {
         final dir = await getApplicationDocumentsDirectory()
-            .timeout(const Duration(milliseconds: 500));
+            .timeout(const Duration(seconds: 4));
         final file = File(p.join(dir.path, 'truelap_device_id.txt'));
         if (file.existsSync()) {
           final stored = file.readAsStringSync().trim();
@@ -144,7 +144,7 @@ class DeviceSessionRegistry with ChangeNotifier {
       final info = DeviceInfoPlugin();
       if (!kIsWeb) {
         if (Platform.isAndroid) {
-          final android = await info.androidInfo.timeout(const Duration(milliseconds: 300));
+          final android = await info.androidInfo.timeout(const Duration(seconds: 4));
           model = '${android.brand.toUpperCase()} ${android.model}';
           final safeModel = android.model
               .toLowerCase()
@@ -152,27 +152,27 @@ class DeviceSessionRegistry with ChangeNotifier {
               .replaceAll(RegExp(r'^_+|_+$'), '');
           id = await _resolvePersistentInstallId(
             safeModel.isNotEmpty ? 'android_$safeModel' : 'android',
-          ).timeout(const Duration(milliseconds: 300));
+          );
         } else if (Platform.isIOS) {
-          final ios = await info.iosInfo.timeout(const Duration(milliseconds: 300));
+          final ios = await info.iosInfo.timeout(const Duration(seconds: 4));
           model = ios.name;
           if (ios.identifierForVendor != null && ios.identifierForVendor!.isNotEmpty) {
             id = 'ios_${ios.identifierForVendor}';
           } else {
-            id = await _resolvePersistentInstallId('ios').timeout(const Duration(milliseconds: 300));
+            id = await _resolvePersistentInstallId('ios');
           }
         } else if (Platform.isMacOS) {
-          final mac = await info.macOsInfo.timeout(const Duration(milliseconds: 300));
+          final mac = await info.macOsInfo.timeout(const Duration(seconds: 4));
           model = mac.computerName;
           if (mac.systemGUID != null && mac.systemGUID!.isNotEmpty) {
             id = 'macos_${mac.systemGUID}';
           }
         } else if (Platform.isWindows) {
-          final win = await info.windowsInfo.timeout(const Duration(milliseconds: 300));
+          final win = await info.windowsInfo.timeout(const Duration(seconds: 4));
           model = win.computerName;
           if (win.deviceId.isNotEmpty) id = 'win_${win.deviceId}';
         } else if (Platform.isLinux) {
-          final lin = await info.linuxInfo.timeout(const Duration(milliseconds: 300));
+          final lin = await info.linuxInfo.timeout(const Duration(seconds: 4));
           model = lin.name;
           if (lin.machineId != null && lin.machineId!.isNotEmpty) {
             id = 'linux_${lin.machineId}';
@@ -180,10 +180,10 @@ class DeviceSessionRegistry with ChangeNotifier {
         }
       } else {
         model = 'Web Browser Console';
-        id = await _resolvePersistentInstallId('web').timeout(const Duration(milliseconds: 300));
+        id = await _resolvePersistentInstallId('web');
       }
     } catch (_) {
-      // Headless / unit test fallback
+      // Headless / fallback
     }
     _cachedLocalDeviceId = id;
     _cachedLocalModelName = model;

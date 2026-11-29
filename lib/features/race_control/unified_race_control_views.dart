@@ -202,6 +202,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
   final VoidCallback onApproveResults;
   final VoidCallback onNextRace;
   final VoidCallback onEditLanes;
+  final VoidCallback? onOpenTournaments;
 
   const RaceControlWorkspaceView({
     super.key,
@@ -219,6 +220,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
     required this.onApproveResults,
     required this.onNextRace,
     required this.onEditLanes,
+    this.onOpenTournaments,
   });
 
   bool _isRoleOnline(TrackDeviceRole role) {
@@ -241,6 +243,77 @@ class RaceControlWorkspaceView extends StatelessWidget {
     final borderColor = isDark ? TrueLapColors.cardBorder : theme.dividerColor;
     final onSurface = theme.colorScheme.onSurface;
     final accentColor = isDark ? TrueLapColors.cyanAccent : TrueLapColors.electricBlue;
+
+    if (tournament == null || tournament.isClosed || (event == null && currentRace.discipline.isEmpty)) {
+      final isClosed = tournament?.isClosed == true;
+      final missingRaces = tournament != null && !isClosed && event == null && currentRace.discipline.isEmpty;
+      final title = isClosed
+          ? 'Tournament is Closed'
+          : (missingRaces ? 'No Races Configured' : 'No Active Tournament');
+      final message = isClosed
+          ? 'Reopen "${tournament!.name}" or switch to an active tournament to operate Race Control.'
+          : (missingRaces
+              ? 'Add at least one race category and event to "${tournament.name}" before operating Race Control.'
+              : 'Set up and activate a tournament to use Race Control.');
+
+      return Center(
+        key: const Key('race_control_inactive_gate'),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              color: cardBg,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: borderColor),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isClosed ? Icons.lock_outline : Icons.emoji_events_outlined,
+                      size: 48,
+                      color: isClosed ? Colors.amber : accentColor,
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      title,
+                      style: TextStyle(color: onSurface, fontSize: 18, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
+                      textAlign: TextAlign.center,
+                    ),
+                    if (onOpenTournaments != null) ...[
+                      const SizedBox(height: 18),
+                      ElevatedButton.icon(
+                        key: const Key('btn_race_control_setup_tournament'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: TrueLapColors.emeraldVerified,
+                          foregroundColor: Colors.black,
+                        ),
+                        icon: const Icon(Icons.arrow_forward, size: 18),
+                        label: Text(
+                          tournament == null ? 'Set Up Tournament' : 'Go to Tournaments',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: onOpenTournaments,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(14),
@@ -293,7 +366,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
                       _infoChip(context, Icons.layers, round?.displayName ?? 'Heat'),
                       _infoChip(context, Icons.tag, 'Heat ${currentHeat.heatNumber}'),
                       _infoChip(context, Icons.people, '${currentHeat.lanes.length} Athletes'),
-                      _infoChip(context, Icons.straighten, '${tournament?.laneCount ?? 8} Lanes'),
+                      _infoChip(context, Icons.straighten, '${tournament.laneCount} Lanes'),
                       if (event?.scheduledTime != null)
                         _infoChip(context, Icons.schedule, DateFormat('HH:mm').format(event!.scheduledTime!)),
                     ],
@@ -623,22 +696,34 @@ class RaceControlWorkspaceView extends StatelessWidget {
 class TournamentsWorkspaceView extends StatelessWidget {
   final TournamentRaceControlController controller;
   final VoidCallback onCreateTournamentWizard;
-  final Future<void> Function(Tournament source) onDuplicateTournament;
   final Future<void> Function(String tournamentId, String eventId, String roundId, String heatId) onOpenHeatInRaceControl;
   final VoidCallback onOpenParticipantRepository;
+  final String activeOrgId;
+  final String activeOrgName;
+  final VoidCallback? onSwitchOrganization;
+  final ValueChanged<Tournament>? onAddCategory;
+  final ValueChanged<Tournament>? onAddEvent;
+  final ValueChanged<Tournament>? onAddPlayers;
 
   const TournamentsWorkspaceView({
     super.key,
     required this.controller,
     required this.onCreateTournamentWizard,
-    required this.onDuplicateTournament,
     required this.onOpenHeatInRaceControl,
     required this.onOpenParticipantRepository,
+    this.activeOrgId = '',
+    this.activeOrgName = '',
+    this.onSwitchOrganization,
+    this.onAddCategory,
+    this.onAddEvent,
+    this.onAddPlayers,
   });
 
   @override
   Widget build(BuildContext context) {
-    final tournaments = controller.tournaments;
+    final tournaments = activeOrgId.isNotEmpty
+        ? controller.tournaments.where((t) => t.orgId == activeOrgId).toList()
+        : controller.tournaments;
     final activeId = controller.activeTournament?.id;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -652,6 +737,37 @@ class TournamentsWorkspaceView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (activeOrgId.isNotEmpty || onSwitchOrganization != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.business_outlined, size: 18, color: accentColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      activeOrgName.isNotEmpty
+                          ? 'Organization: $activeOrgName'
+                          : (activeOrgId.isNotEmpty ? 'Organization: $activeOrgId' : 'No Organization Selected'),
+                      style: TextStyle(color: onSurface, fontWeight: FontWeight.w600, fontSize: 13),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (onSwitchOrganization != null)
+                    TextButton(
+                      key: const Key('btn_workspace_switch_org'),
+                      onPressed: onSwitchOrganization,
+                      child: Text(activeOrgId.isNotEmpty ? 'Switch Org' : 'Join / Create Org'),
+                    ),
+                ],
+              ),
+            ),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -659,7 +775,7 @@ class TournamentsWorkspaceView extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                'Tournaments',
+                'Championships & Tournaments',
                 style: TextStyle(color: onSurface, fontSize: 18, fontWeight: FontWeight.bold),
               ),
               Wrap(
@@ -684,6 +800,34 @@ class TournamentsWorkspaceView extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
+          if (tournaments.isEmpty)
+            Card(
+              color: cardBg,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: borderColor),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                child: Column(
+                  children: [
+                    Icon(Icons.emoji_events_outlined, size: 36, color: accentColor.withValues(alpha: 0.7)),
+                    const SizedBox(height: 10),
+                    Text(
+                      'No championships under this organization yet',
+                      style: TextStyle(color: onSurface, fontWeight: FontWeight.w600),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Tap "New Tournament" to create your first championship.',
+                      style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ...tournaments.map((t) {
             final isActive = t.id == activeId;
             return Card(
@@ -697,46 +841,94 @@ class TournamentsWorkspaceView extends StatelessWidget {
                 initiallyExpanded: isActive,
                 title: Text(t.name, style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
                 subtitle: Text(
-                  '${t.venue} • ${t.events.length} Events • ${t.participants.length} Athletes',
+                  '${t.venue} • ${t.categories.length} Categories • ${t.events.length} Events • ${t.participants.length} Athletes',
                   style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
                 ),
-                trailing: IconButton(
-                  tooltip: 'Duplicate as Template',
-                  icon: Icon(Icons.copy, color: accentColor, size: 18),
-                  onPressed: () => onDuplicateTournament(t),
-                ),
-                children: t.events.map((ev) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${ev.categoryName} — ${ev.discipline}',
-                          style: TextStyle(color: accentColor, fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 8,
+                children: [
+                  if (t.categories.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 6,
                           runSpacing: 6,
-                          children: [
-                            for (final rd in ev.rounds)
-                              for (final h in rd.heats)
-                                ActionChip(
-                                  avatar: Icon(
-                                    h.status == 'COMPLETED' ? Icons.check_circle : Icons.play_arrow,
-                                    size: 16,
-                                    color: h.status == 'COMPLETED' ? TrueLapColors.emeraldVerified : TrueLapColors.cyanAccent,
+                          children: t.categories
+                              .map((c) => Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(c.name, style: const TextStyle(fontSize: 11)),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
+                    ),
+                  ...t.events.map((ev) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${ev.categoryName} — ${ev.discipline}',
+                            style: TextStyle(color: accentColor, fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final rd in ev.rounds)
+                                for (final h in rd.heats)
+                                  ActionChip(
+                                    avatar: Icon(
+                                      h.status == 'COMPLETED' ? Icons.check_circle : Icons.play_arrow,
+                                      size: 16,
+                                      color: h.status == 'COMPLETED' ? TrueLapColors.emeraldVerified : TrueLapColors.cyanAccent,
+                                    ),
+                                    label: Text('${rd.displayName} H${h.heatNumber}', style: const TextStyle(fontSize: 11)),
+                                    onPressed: () => onOpenHeatInRaceControl(t.id, ev.id, rd.id, h.id),
                                   ),
-                                  label: Text('${rd.displayName} H${h.heatNumber}', style: const TextStyle(fontSize: 11)),
-                                  onPressed: () => onOpenHeatInRaceControl(t.id, ev.id, rd.id, h.id),
-                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  if (!t.isClosed && (onAddCategory != null || onAddEvent != null || onAddPlayers != null))
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (onAddCategory != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_add_category_${t.id}'),
+                                icon: const Icon(Icons.category_outlined, size: 15),
+                                label: const Text('Add Category', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onAddCategory!(t),
+                              ),
+                            if (onAddEvent != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_add_event_${t.id}'),
+                                icon: const Icon(Icons.add_road, size: 15),
+                                label: const Text('Add Event', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onAddEvent!(t),
+                              ),
+                            if (onAddPlayers != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_add_players_${t.id}'),
+                                icon: const Icon(Icons.person_add_outlined, size: 15),
+                                label: const Text('Add Players', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onAddPlayers!(t),
+                              ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
-                  );
-                }).toList(),
+                ],
               ),
             );
           }),

@@ -300,6 +300,54 @@ void main() {
       expect(persisted.first.role, TrackDeviceRole.starterDevice);
     });
 
+    test('13. App reinstall - if device ID changes, registration is migrated and presence accurately shown', () async {
+      // Step 1: Device initially registered before reinstall
+      await service.registerDevice(
+        eventId: 'evt_1',
+        device: _makeDevice('dev_old_install', 'Pixel 8 Pro'),
+        role: TrackDeviceRole.starterDevice,
+        actorUserId: 'user_ravi_01',
+        operatorName: 'Coach Ravi',
+      );
+
+      var list = await service.fetchRegistrations('evt_1');
+      expect(list.length, 1);
+      expect(list.first.deviceId, 'dev_old_install');
+      expect(list.first.status, DeviceRegistrationStatus.active);
+
+      // Step 2: User reinstalls app -> gets brand new device ID
+      final reinstalledDevice = _makeDevice('dev_new_install_after_wipe', 'Pixel 8 Pro');
+
+      // Reconcile reinstalled device
+      final migrated = await service.reconcileReinstalledDevice(
+        eventId: 'evt_1',
+        currentDevice: reinstalledDevice,
+        actorUserId: 'user_ravi_01',
+        operatorName: 'Coach Ravi',
+      );
+
+      expect(migrated, isNotNull);
+      expect(migrated!.deviceId, 'dev_new_install_after_wipe');
+      expect(migrated.role, TrackDeviceRole.starterDevice);
+      expect(migrated.status, DeviceRegistrationStatus.active);
+
+      // Verify the old device ID document was removed and replaced cleanly
+      list = await service.fetchRegistrations('evt_1');
+      expect(list.length, 1);
+      expect(list.first.deviceId, 'dev_new_install_after_wipe');
+      expect(list.any((r) => r.deviceId == 'dev_old_install'), isFalse);
+
+      // Step 3: Starter lock is transferred so new install can operate and send heartbeats
+      await service.sendHeartbeat(
+        eventId: 'evt_1',
+        deviceId: 'dev_new_install_after_wipe',
+        batteryPercent: 88,
+      );
+      final refreshed = await service.fetchRegistrations('evt_1');
+      expect(refreshed.first.batteryPercent, 88);
+      expect(refreshed.first.healthAt(DateTime.now()), DeviceHealthState.online);
+    });
+
     test('Heartbeat timeout detects stale offline devices accurately', () {
       final stale = DeviceRegistration(
         id: 'evt_1_dev_1',

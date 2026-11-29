@@ -87,7 +87,9 @@ class _DisplayOperatorScreenState extends State<DisplayOperatorScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -112,6 +114,7 @@ class _DisplayOperatorScreenState extends State<DisplayOperatorScreen> {
             _buildMiniaturePreview(),
           ],
         ),
+      ),
       ),
     );
   }

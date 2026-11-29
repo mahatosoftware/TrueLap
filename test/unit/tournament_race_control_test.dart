@@ -307,10 +307,51 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byKey(const Key('wizard_tournament_name')), 'City Championships 2026');
-      for (int i = 0; i < 6; i++) {
-        await tester.tap(find.byKey(const Key('btn_wizard_next')));
-        await tester.pumpAndSettle();
-      }
+      // Step 0 -> Step 1 (Dates & Track)
+      await tester.tap(find.byKey(const Key('btn_wizard_next')));
+      await tester.pumpAndSettle();
+
+      // Step 1 -> Step 2 (Categories)
+      await tester.tap(find.byKey(const Key('btn_wizard_next')));
+      await tester.pumpAndSettle();
+
+      // Step 2: Add category
+      await tester.enterText(find.widgetWithText(TextField, 'New Category (e.g. Open Men)'), 'Boys U16');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+      await tester.pumpAndSettle();
+
+      // Step 2 -> Step 3 (Events)
+      await tester.tap(find.byKey(const Key('btn_wizard_next')));
+      await tester.pumpAndSettle();
+
+      // Step 3: Add event
+      await tester.enterText(find.widgetWithText(TextField, 'Event (e.g. 100m Sprint)'), '100m Sprint');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+      await tester.pumpAndSettle();
+
+      // Step 3 -> Step 4 (Athletes)
+      await tester.tap(find.byKey(const Key('btn_wizard_next')));
+      await tester.pumpAndSettle();
+
+      // Import athletes via CSV Template on Step 4
+      await tester.tap(find.byKey(const Key('btn_wizard_import_csv_template')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('field_wizard_csv_import')),
+        'Bib,Name,Team,Gender,Category,SeedTime\n'
+        '101,Runner 1,Red House,M,Boys U16,11.2\n'
+        '102,Runner 2,Blue House,M,Boys U16,11.5\n',
+      );
+      await tester.tap(find.byKey(const Key('btn_wizard_confirm_csv_import')));
+      await tester.pumpAndSettle();
+
+      // Step 4 -> Step 5 (Scoring Rules)
+      await tester.tap(find.byKey(const Key('btn_wizard_next')));
+      await tester.pumpAndSettle();
+
+      // Step 5 -> Step 6 (Summary & Launch)
+      await tester.tap(find.byKey(const Key('btn_wizard_next')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('btn_wizard_launch_race_control')));
       await tester.pumpAndSettle();

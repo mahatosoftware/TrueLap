@@ -105,6 +105,13 @@ abstract class DeviceRegistrationBackend {
     required String deviceId,
     required String actorUserId,
   });
+
+  Future<DeviceRegistration?> reconcileReinstalledDeviceTransactional({
+    required String eventId,
+    required DiscoveredDeviceInfo currentDevice,
+    required String actorUserId,
+    String? operatorName,
+  });
 }
 
 /// In-memory transactional backend with serialized critical section and optional failure injection.
@@ -193,9 +200,21 @@ class InMemoryDeviceRegistrationBackend implements DeviceRegistrationBackend {
       if (role == TrackDeviceRole.starterDevice) {
         final lockedId = _starterLockByEvent[eventId];
         if (lockedId != null && lockedId != device.deviceId) {
-          throw StarterAlreadyAssignedException(existingStarter: eventMap[lockedId]);
+          final lockedReg = eventMap[lockedId];
+          final isSameOperatorReinstall = lockedReg != null &&
+              ((actorUserId.isNotEmpty && lockedReg.registeredBy == actorUserId) ||
+                  (operatorName != null &&
+                      operatorName.trim().isNotEmpty &&
+                      lockedReg.operatorName == operatorName.trim()));
+          if (isSameOperatorReinstall) {
+            eventMap.remove(lockedId);
+            _starterLockByEvent[eventId] = device.deviceId;
+          } else {
+            throw StarterAlreadyAssignedException(existingStarter: lockedReg);
+          }
+        } else {
+          _starterLockByEvent[eventId] = device.deviceId;
         }
-        _starterLockByEvent[eventId] = device.deviceId;
       } else {
         final spec = DeviceRoleRegistry.specFor(role);
         final maxAllowed = spec.maxAllowed(policy);
@@ -427,6 +446,65 @@ class InMemoryDeviceRegistrationBackend implements DeviceRegistrationBackend {
       _emit(eventId);
     });
   }
+
+  @override
+  Future<DeviceRegistration?> reconcileReinstalledDeviceTransactional({
+    required String eventId,
+    required DiscoveredDeviceInfo currentDevice,
+    required String actorUserId,
+    String? operatorName,
+  }) {
+    return _runSerialized(() async {
+      final eventMap = _byEvent.putIfAbsent(eventId, () => {});
+      if (eventMap.containsKey(currentDevice.deviceId)) {
+        return eventMap[currentDevice.deviceId];
+      }
+
+      DeviceRegistration? priorReg;
+      for (final r in eventMap.values) {
+        if (!r.status.isOccupyingRole) continue;
+        if (r.deviceId == currentDevice.deviceId) continue;
+
+        final isUserMatch = actorUserId.isNotEmpty && r.registeredBy == actorUserId;
+        final isOpMatch = operatorName != null &&
+            operatorName.trim().isNotEmpty &&
+            r.operatorName != null &&
+            r.operatorName!.trim().toLowerCase() == operatorName.trim().toLowerCase();
+        final isModelPlatformMatch = r.deviceModel == currentDevice.deviceModel &&
+            r.platform.toLowerCase() == currentDevice.platform.toLowerCase();
+
+        if (isUserMatch || isOpMatch || (isUserMatch && isModelPlatformMatch)) {
+          priorReg = r;
+          break;
+        }
+      }
+
+      if (priorReg == null) return null;
+
+      final now = DateTime.now();
+      eventMap.remove(priorReg.deviceId);
+      final migrated = priorReg.copyWith(
+        id: '${eventId}_${currentDevice.deviceId}',
+        deviceId: currentDevice.deviceId,
+        deviceName: currentDevice.deviceName.isNotEmpty ? currentDevice.deviceName : priorReg.deviceName,
+        deviceModel: currentDevice.deviceModel.isNotEmpty ? currentDevice.deviceModel : priorReg.deviceModel,
+        platform: currentDevice.platform,
+        osVersion: currentDevice.osVersion,
+        appVersion: currentDevice.appVersion,
+        status: DeviceRegistrationStatus.active,
+        lastHeartbeatAt: now,
+        updatedAt: now,
+        batteryPercent: currentDevice.batteryPercent,
+      );
+
+      eventMap[currentDevice.deviceId] = migrated;
+      if (migrated.role == TrackDeviceRole.starterDevice) {
+        _starterLockByEvent[eventId] = currentDevice.deviceId;
+      }
+      _emit(eventId);
+      return migrated;
+    });
+  }
 }
 
 /// Cloud Firestore transactional backend enforcing atomic Starter singleton lock.
@@ -491,7 +569,19 @@ class FirestoreDeviceRegistrationBackend implements DeviceRegistrationBackend {
         final lockSnap = await tx.get(lockRef);
         final lockedId = lockSnap.data()?['activeDeviceId'] as String?;
         if (lockSnap.exists && lockedId != null && lockedId.isNotEmpty && lockedId != device.deviceId) {
-          throw const StarterAlreadyAssignedException();
+          final prevRef = _registrationsCol(eventId).doc(lockedId);
+          final prevSnap = await tx.get(prevRef);
+          final prevData = prevSnap.data();
+          final isSameOperatorReinstall = prevData != null &&
+              ((actorUserId.isNotEmpty && prevData['registeredBy'] == actorUserId) ||
+                  (operatorName != null &&
+                      operatorName.trim().isNotEmpty &&
+                      prevData['operatorName'] == operatorName.trim()));
+          if (isSameOperatorReinstall) {
+            tx.delete(prevRef);
+          } else {
+            throw const StarterAlreadyAssignedException();
+          }
         }
       }
 
@@ -703,6 +793,75 @@ class FirestoreDeviceRegistrationBackend implements DeviceRegistrationBackend {
       tx.delete(_registrationsCol(eventId).doc(deviceId));
     });
   }
+
+  @override
+  Future<DeviceRegistration?> reconcileReinstalledDeviceTransactional({
+    required String eventId,
+    required DiscoveredDeviceInfo currentDevice,
+    required String actorUserId,
+    String? operatorName,
+  }) {
+    return _firestore.runTransaction((tx) async {
+      final devRef = _registrationsCol(eventId).doc(currentDevice.deviceId);
+      final devSnap = await tx.get(devRef);
+      if (devSnap.exists && devSnap.data() != null) {
+        return DeviceRegistration.fromJson(devSnap.data()!);
+      }
+
+      final querySnap = await _registrationsCol(eventId).get();
+      DeviceRegistration? priorReg;
+      for (final doc in querySnap.docs) {
+        if (doc.id == currentDevice.deviceId) continue;
+        final r = DeviceRegistration.fromJson(doc.data());
+        if (!r.status.isOccupyingRole) continue;
+
+        final isUserMatch = actorUserId.isNotEmpty && r.registeredBy == actorUserId;
+        final isOpMatch = operatorName != null &&
+            operatorName.trim().isNotEmpty &&
+            r.operatorName != null &&
+            r.operatorName!.trim().toLowerCase() == operatorName.trim().toLowerCase();
+        final isModelPlatformMatch = r.deviceModel == currentDevice.deviceModel &&
+            r.platform.toLowerCase() == currentDevice.platform.toLowerCase();
+
+        if (isUserMatch || isOpMatch || (isUserMatch && isModelPlatformMatch)) {
+          priorReg = r;
+          break;
+        }
+      }
+
+      if (priorReg == null) return null;
+
+      final now = DateTime.now();
+      final migrated = priorReg.copyWith(
+        id: '${eventId}_${currentDevice.deviceId}',
+        deviceId: currentDevice.deviceId,
+        deviceName: currentDevice.deviceName.isNotEmpty ? currentDevice.deviceName : priorReg.deviceName,
+        deviceModel: currentDevice.deviceModel.isNotEmpty ? currentDevice.deviceModel : priorReg.deviceModel,
+        platform: currentDevice.platform,
+        osVersion: currentDevice.osVersion,
+        appVersion: currentDevice.appVersion,
+        status: DeviceRegistrationStatus.active,
+        lastHeartbeatAt: now,
+        updatedAt: now,
+        batteryPercent: currentDevice.batteryPercent,
+      );
+
+      tx.delete(_registrationsCol(eventId).doc(priorReg.deviceId));
+      tx.set(devRef, migrated.toJson());
+
+      if (migrated.role == TrackDeviceRole.starterDevice) {
+        final lockRef = _starterLockRef(eventId);
+        tx.set(lockRef, {
+          'activeDeviceId': currentDevice.deviceId,
+          'deviceName': migrated.deviceName,
+          'raceId': migrated.raceId,
+          'updatedAt': now.toIso8601String(),
+        });
+      }
+
+      return migrated;
+    });
+  }
 }
 
 /// Centralized Device Registration & Role Management Service.
@@ -721,6 +880,18 @@ class DeviceRegistrationService {
     }
     return InMemoryDeviceRegistrationBackend();
   }
+
+  Future<DeviceRegistration?> reconcileReinstalledDevice({
+    required String eventId,
+    required DiscoveredDeviceInfo currentDevice,
+    required String actorUserId,
+    String? operatorName,
+  }) => backend.reconcileReinstalledDeviceTransactional(
+        eventId: eventId,
+        currentDevice: currentDevice,
+        actorUserId: actorUserId,
+        operatorName: operatorName,
+      );
 
   /// Discovers current physical device details.
   Future<DiscoveredDeviceInfo> discoverCurrentDevice() async {

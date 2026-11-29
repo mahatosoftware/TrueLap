@@ -159,12 +159,25 @@ void main() {
       await tester.tap(find.textContaining('Player Repo'));
       await tester.pumpAndSettle();
 
-      // Load sample repository
-      expect(find.byKey(const Key('btn_load_sample_repo_empty')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('btn_load_sample_repo_empty')));
+      // Open CSV Template and import athletes into repository
+      expect(find.byKey(const Key('btn_repo_csv_template_empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_repo_csv_template_empty')));
       await tester.pumpAndSettle();
 
-      // Verify 12 athletes loaded
+      expect(find.text('Master Roster CSV Template'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('btn_template_open_import')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Bib,Name,Team,Gender,Category,SeedTime\n'
+        '101,Aryan Sharma,Green House,Male,Boys U-16,11.41\n'
+        '102,Dev Patel,Blue House,Male,Boys U-16,11.45',
+      );
+      await tester.tap(find.byKey(const Key('btn_confirm_import_repo_csv')));
+      await tester.pumpAndSettle();
+
+      // Verify imported athletes loaded
       expect(find.textContaining('Aryan Sharma'), findsOneWidget);
       expect(find.textContaining('Dev Patel'), findsOneWidget);
 
@@ -193,6 +206,51 @@ void main() {
       expect(find.textContaining('#101'), findsOneWidget);
       expect(find.textContaining('Aryan Sharma'), findsOneWidget);
       expect(find.text('CHECKED-IN'), findsWidgets);
+    });
+
+    testWidgets('Officials can add categories, events, and players after completing wizard', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TrueLapHomeScreen(
+            initialEvent: testEvent,
+            initialRaces: testRaces,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Tournaments tab
+      await tester.tap(find.byIcon(Icons.account_tree_outlined));
+      await tester.pumpAndSettle();
+
+      // 1. Add Category post-wizard
+      await tester.tap(find.byKey(Key('btn_add_category_${testEvent.id}')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('field_post_wizard_category')), 'Senior Women');
+      await tester.tap(find.byKey(const Key('btn_confirm_add_category')));
+      await tester.pumpAndSettle();
+      expect(find.text('Senior Women'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // 2. Add Event post-wizard
+      await tester.tap(find.byKey(Key('btn_add_event_${testEvent.id}')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('field_post_wizard_event_discipline')), '400m Sprint');
+      await tester.tap(find.byKey(const Key('btn_confirm_add_event')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('400m Sprint'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // 3. Open Add Players -> Participant Repository
+      await tester.tap(find.byKey(Key('btn_add_players_${testEvent.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Participant Repository'), findsOneWidget);
     });
   });
 }

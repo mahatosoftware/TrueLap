@@ -140,7 +140,9 @@ class _TournamentMembersScreenState extends State<TournamentMembersScreen> {
             ),
         ],
       ),
-      body: !_canManageMembers && !widget.rbacService.hasPermission(widget.tournament.id, widget.currentUserId, TournamentPermissions.viewAuditLog)
+      body: SafeArea(
+        top: false,
+        child: !_canManageMembers && !widget.rbacService.hasPermission(widget.tournament.id, widget.currentUserId, TournamentPermissions.viewAuditLog)
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -261,6 +263,7 @@ class _TournamentMembersScreenState extends State<TournamentMembersScreen> {
                 ],
               ),
             ),
+      ),
     );
   }
 

@@ -308,7 +308,7 @@ class Tournament {
 
   factory Tournament.fromJson(Map<String, dynamic> json) => Tournament(
         id: json['id'] as String,
-        orgId: json['orgId'] as String? ?? 'org_primary',
+        orgId: json['orgId'] as String? ?? '',
         ownerId: json['ownerId'] as String? ?? 'user_director_01',
         name: json['name'] as String,
         venue: json['venue'] as String? ?? '',

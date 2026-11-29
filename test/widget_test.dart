@@ -14,6 +14,16 @@ void main() {
     sessionPin: '482910',
   );
 
+  const testRace = Race(
+    id: 'race_100m',
+    eventId: 'evt_competition_2026',
+    sportType: 'ATHLETICS',
+    category: 'Open Category',
+    discipline: '100m Sprint',
+    distanceMeters: 100,
+    state: RaceLifecycleState.ready,
+  );
+
   testWidgets('TrueLap app launches into TrueLap Dashboard and navigates modules', (tester) async {
     // Landscape tablet viewport
     tester.view.physicalSize = const Size(1280, 800);
@@ -24,6 +34,7 @@ void main() {
     await tester.pumpWidget(TrueLapApp(
       initialUserAuthenticated: true,
       initialEvent: testEvent,
+      initialRace: testRace,
     ));
 
     // Verify App Bar Branding & Event title
@@ -48,6 +59,11 @@ void main() {
       150,
       scrollable: drawerScroll,
     );
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(const Key('drawer_item_results'))),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('drawer_item_results')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('card_scoreboard_tv')), findsOneWidget);
@@ -93,6 +109,7 @@ void main() {
     await tester.pumpWidget(TrueLapApp(
       initialUserAuthenticated: true,
       initialEvent: testEvent,
+      initialRace: testRace,
     ));
     await tester.pumpAndSettle();
 

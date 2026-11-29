@@ -166,16 +166,24 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
     if (mounted) {
       setState(() => _discoveredDevice = info);
     }
+    try {
+      await _registrationService.reconcileReinstalledDevice(
+        eventId: _effectiveEventId,
+        currentDevice: info,
+        actorUserId: widget.currentUserId,
+        operatorName: widget.currentUserName,
+      );
+    } catch (_) {}
     await _sendLocalHeartbeat();
   }
 
   Future<void> _sendLocalHeartbeat() async {
     final dev = _discoveredDevice;
     if (dev == null) return;
-    final isRegistered = _registrations.any(
-      (r) => r.deviceId == dev.deviceId && r.status != DeviceRegistrationStatus.removed && r.status != DeviceRegistrationStatus.replaced,
+    final isExplicitlyInactive = _registrations.any(
+      (r) => r.deviceId == dev.deviceId && (r.status == DeviceRegistrationStatus.removed || r.status == DeviceRegistrationStatus.replaced),
     );
-    if (!isRegistered) return;
+    if (isExplicitlyInactive) return;
     try {
       await _registrationService.sendHeartbeat(
         eventId: _effectiveEventId,
@@ -1001,7 +1009,9 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1303,6 +1313,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

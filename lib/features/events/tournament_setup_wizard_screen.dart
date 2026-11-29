@@ -1,20 +1,25 @@
+import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/models/tournament_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/fixtures/heat_generator.dart';
+import 'package:truelap/features/organization/create_organization_dialog.dart';
 
 /// 7-Step Simplified Tournament Setup Wizard.
 /// Produces a complete [Tournament] with Categories, Events, Rounds, Heats,
 /// Qualification Rules, and Participants, then returns it to open Race Control.
 class TournamentSetupWizardScreen extends StatefulWidget {
   final String orgId;
-  final List<Tournament> existingTemplates;
+  final List<Organization> availableOrganizations;
+  final ValueChanged<Organization>? onOrganizationCreated;
 
   const TournamentSetupWizardScreen({
     super.key,
-    this.orgId = 'org_primary',
-    this.existingTemplates = const [],
+    this.orgId = '',
+    this.availableOrganizations = const [],
+    this.onOrganizationCreated,
   });
 
   @override
@@ -26,6 +31,8 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
 
   // Step 1: Tournament Details
   final String _tournamentId = Tournament.generateTournamentId();
+  late String _selectedOrgId;
+  late List<Organization> _organizations;
   final _nameCtrl = TextEditingController();
   final _venueCtrl = TextEditingController();
   final _pinCtrl = TextEditingController(text: Tournament.generateSessionPin());
@@ -61,6 +68,8 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
   @override
   void initState() {
     super.initState();
+    _organizations = List<Organization>.from(widget.availableOrganizations);
+    _selectedOrgId = widget.orgId;
   }
 
   @override
@@ -78,77 +87,136 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
     super.dispose();
   }
 
-  void _applyTemplate(Tournament template) {
-    setState(() {
-      _nameCtrl.text = '${template.name} (Copy)';
-      _venueCtrl.text = template.venue;
-      _laneCount = template.laneCount;
-      _categories
-        ..clear()
-        ..addAll(template.categories.map((c) => c.name));
-      _eventSpecs
-        ..clear()
-        ..addAll(template.events.map((e) => {
-              'category': e.categoryName,
-              'discipline': e.discipline,
-              'distance': e.distanceMeters,
-            }));
-      _participants
-        ..clear()
-        ..addAll(template.participants.map((p) => p.copyWith()));
-      if (_categories.isNotEmpty) {
-        _selectedCatForNewEvent = _categories.first;
-      }
-    });
-  }
-
-  void _loadSampleParticipants() {
-    if (_categories.isEmpty) {
-      _categories.addAll(['Boys U16', 'Girls U16']);
-      _selectedCatForNewEvent = 'Boys U16';
-    }
-    if (_eventSpecs.isEmpty) {
-      _eventSpecs.addAll([
-        {'category': 'Boys U16', 'discipline': '100m Sprint', 'distance': 100},
-        {'category': 'Girls U16', 'discipline': '100m Sprint', 'distance': 100},
-      ]);
-    }
-    if (_participants.isNotEmpty) return;
-    final teams = ['Red House', 'Blue House', 'Green House', 'Gold House'];
-    for (int i = 0; i < 10; i++) {
-      _participants.add(
-        Participant(
-          id: 'p_b_${i + 1}',
-          eventId: '',
-          organizationId: widget.orgId,
-          name: 'Runner ${i + 1}',
-          gender: 'M',
-          dob: '2010-01-01',
-          teamName: teams[i % teams.length],
-          bibNumber: '${101 + i}',
-          category: 'Boys U16',
-          status: AthleteStatus.checkedIn,
-          seedTimeSeconds: 11.2 + (i * 0.25),
+  Future<void> _showWizardCsvTemplateImportDialog() async {
+    const templateHeader = 'Bib,Name,Team,Gender,Category,SeedTime';
+    final csvCtrl = TextEditingController(text: '$templateHeader\n');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.description_outlined, color: TrueLapColors.cyanAccent),
+            SizedBox(width: 8),
+            Expanded(child: Text('Import Athletes (CSV Template)')),
+          ],
         ),
-      );
-    }
-    for (int i = 0; i < 6; i++) {
-      _participants.add(
-        Participant(
-          id: 'p_g_${i + 1}',
-          eventId: '',
-          organizationId: widget.orgId,
-          name: 'Sprinter ${i + 1}',
-          gender: 'F',
-          dob: '2010-01-01',
-          teamName: teams[i % teams.length],
-          bibNumber: '${201 + i}',
-          category: 'Girls U16',
-          status: AthleteStatus.checkedIn,
-          seedTimeSeconds: 12.1 + (i * 0.25),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'CSV Template Format:',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: TrueLapColors.cardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: SelectableText(
+                          '$templateHeader\n101,Athlete Name,Team Name,M,Boys U16,11.50',
+                          style: TextStyle(fontFamily: 'monospace', fontSize: 11),
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('btn_copy_wizard_csv_template'),
+                        tooltip: 'Copy CSV Template',
+                        icon: const Icon(Icons.copy, size: 16, color: TrueLapColors.cyanAccent),
+                        onPressed: () {
+                          Clipboard.setData(const ClipboardData(
+                            text: '$templateHeader\n101,Athlete Name,Team Name,M,Boys U16,11.50',
+                          ));
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('CSV template copied to clipboard.')),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('field_wizard_csv_import'),
+                  controller: csvCtrl,
+                  maxLines: 6,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  decoration: const InputDecoration(
+                    labelText: 'Paste CSV Rows Here',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      );
-    }
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          ElevatedButton.icon(
+            key: const Key('btn_wizard_confirm_csv_import'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.emeraldVerified,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.upload_file, size: 16),
+            label: const Text('Import Athletes'),
+            onPressed: () {
+              final raw = csvCtrl.text.trim();
+              if (raw.isEmpty) {
+                Navigator.of(ctx).pop();
+                return;
+              }
+              final rows = csv.decode(raw);
+              final imported = <Participant>[];
+              for (int i = 0; i < rows.length; i++) {
+                final row = rows[i];
+                if (row.length < 2) continue;
+                final firstCol = row[0].toString().trim();
+                if (i == 0 && firstCol.toLowerCase().contains('bib')) continue;
+                final name = row[1].toString().trim();
+                if (name.isEmpty) continue;
+                final team = row.length > 2 ? row[2].toString().trim() : '';
+                final gender = row.length > 3 ? row[3].toString().trim() : 'M';
+                final cat = row.length > 4 && row[4].toString().trim().isNotEmpty
+                    ? row[4].toString().trim()
+                    : (_categories.isNotEmpty ? _categories.first : 'Open');
+                final seed = row.length > 5 ? double.tryParse(row[5].toString().trim()) : null;
+                if (!_categories.contains(cat)) {
+                  _categories.add(cat);
+                }
+                imported.add(
+                  Participant(
+                    id: 'p_csv_${DateTime.now().millisecondsSinceEpoch}_$i',
+                    eventId: '',
+                    organizationId: _selectedOrgId,
+                    name: name,
+                    gender: gender.isEmpty ? 'M' : gender,
+                    dob: '2010-01-01',
+                    teamName: team,
+                    bibNumber: firstCol,
+                    category: cat,
+                    status: AthleteStatus.checkedIn,
+                    seedTimeSeconds: seed,
+                  ),
+                );
+              }
+              if (imported.isNotEmpty) {
+                setState(() => _participants.addAll(imported));
+              }
+              Navigator.of(ctx).pop();
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   Tournament _buildTournament() {
@@ -217,7 +285,7 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
 
     return Tournament(
       id: trnId,
-      orgId: widget.orgId,
+      orgId: _selectedOrgId,
       name: _nameCtrl.text.trim().isEmpty ? 'Untitled Tournament' : _nameCtrl.text.trim(),
       venue: _venueCtrl.text.trim().isEmpty ? 'Main Track' : _venueCtrl.text.trim(),
       laneCount: _laneCount,
@@ -231,7 +299,7 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
       participants: _participants.map((p) => Participant(
         id: p.id,
         eventId: trnId,
-        organizationId: widget.orgId,
+        organizationId: _selectedOrgId,
         name: p.name,
         gender: p.gender,
         dob: p.dob,
@@ -274,7 +342,9 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
         title: const Text('Tournament Setup Wizard', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: surfaceBg,
       ),
-      body: Column(
+      body: SafeArea(
+        top: false,
+        child: Column(
         children: [
           Container(
             color: surfaceBg,
@@ -371,6 +441,7 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -384,22 +455,6 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.existingTemplates.isNotEmpty) ...[
-              const Text('Duplicate / Use Template', style: TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: widget.existingTemplates.map((t) {
-                  return ActionChip(
-                    avatar: const Icon(Icons.copy, size: 16, color: TrueLapColors.cyanAccent),
-                    label: Text(t.name, style: const TextStyle(fontSize: 12)),
-                    onPressed: () => _applyTemplate(t),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-            ],
             TextField(
               key: const Key('wizard_tournament_name'),
               controller: _nameCtrl,
@@ -424,6 +479,53 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
               key: const Key('wizard_tournament_pin'),
               controller: _pinCtrl,
               decoration: const InputDecoration(labelText: 'Session PIN (6-digit)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('wizard_org_dropdown_${_organizations.length}_$_selectedOrgId'),
+                    isExpanded: true,
+                    initialValue: _organizations.any((o) => o.id == _selectedOrgId) ? _selectedOrgId : '',
+                    decoration: const InputDecoration(
+                      labelText: 'Organization (Optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String>(
+                        value: '',
+                        child: Text('None / Independent Event'),
+                      ),
+                      ..._organizations.map((org) => DropdownMenuItem<String>(
+                            value: org.id,
+                            child: Text('${org.name} (${org.type})', overflow: TextOverflow.ellipsis),
+                          )),
+                    ],
+                    onChanged: (val) => setState(() => _selectedOrgId = val ?? ''),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 56,
+                  child: OutlinedButton.icon(
+                    key: const Key('btn_wizard_create_org'),
+                    icon: const Icon(Icons.add_business_outlined, size: 18),
+                    label: const Text('New Org'),
+                    onPressed: () async {
+                      final org = await showCreateOrganizationDialog(context);
+                      if (org != null && mounted) {
+                        setState(() {
+                          _organizations.add(org);
+                          _selectedOrgId = org.id;
+                        });
+                        widget.onOrganizationCreated?.call(org);
+                      }
+                    },
+                  ),
+                ),
+              ],
             ),
           ],
         );
@@ -614,9 +716,10 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
                   ),
                 ),
                 TextButton.icon(
-                  icon: const Icon(Icons.group_add, size: 16),
-                  label: const Text('Load Sample'),
-                  onPressed: () => setState(_loadSampleParticipants),
+                  key: const Key('btn_wizard_import_csv_template'),
+                  icon: const Icon(Icons.upload_file, size: 16),
+                  label: const Text('CSV Template / Import'),
+                  onPressed: _showWizardCsvTemplateImportDialog,
                 ),
               ],
             ),

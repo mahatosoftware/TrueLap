@@ -6,6 +6,7 @@ import 'package:truelap/core/theme/app_theme.dart';
 enum TrueLapNavDestination {
   // A. Tournament Workspace
   tournamentDashboard,
+  organizations,
   membersPermissions,
   switchTournament,
   closeTournament,
@@ -276,6 +277,7 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                 children: [
                   _sectionHeader(context, 'A. TOURNAMENT WORKSPACE'),
                   _navTile(context, TrueLapNavDestination.tournamentDashboard, Icons.account_tree_outlined, 'Tournament Dashboard', key: const Key('drawer_item_tournaments')),
+                  _navTile(context, TrueLapNavDestination.organizations, Icons.business_outlined, 'Organizations', key: const Key('drawer_item_organizations')),
                   if (_has(TournamentPermissions.manageMembers) || _has(TournamentPermissions.viewAuditLog))
                     _navTile(context, TrueLapNavDestination.membersPermissions, Icons.group_add_outlined, 'Members & Permissions', key: const Key('drawer_item_members_permissions')),
                   if (_has(TournamentPermissions.manageCategoriesEvents))

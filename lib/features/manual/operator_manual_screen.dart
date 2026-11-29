@@ -156,7 +156,9 @@ class _OperatorManualScreenState extends State<OperatorManualScreen> {
           ),
         ),
       ),
-      body: filteredSections.isEmpty
+      body: SafeArea(
+        top: false,
+        child: filteredSections.isEmpty
           ? const Center(
               child: Text(
                 'No manual entries match your search.',
@@ -206,6 +208,7 @@ class _OperatorManualScreenState extends State<OperatorManualScreen> {
                 );
               },
             ),
+      ),
     );
   }
 }

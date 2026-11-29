@@ -30,7 +30,7 @@ enum DeviceHealthState {
 /// Centralized heartbeat and timeout configuration.
 class DeviceHeartbeatConfig {
   static const Duration heartbeatInterval = Duration(seconds: 15);
-  static const Duration offlineTimeout = Duration(seconds: 45);
+  static const Duration offlineTimeout = Duration(seconds: 90);
 }
 
 /// Per-event configurable limits for non-singleton roles.
@@ -238,7 +238,8 @@ class DeviceRegistration {
       return DeviceHealthState.connecting;
     }
     if (status == DeviceRegistrationStatus.active) {
-      if (now.difference(lastHeartbeatAt) > offlineTimeout) {
+      final diff = now.difference(lastHeartbeatAt);
+      if (diff > offlineTimeout || diff < const Duration(minutes: -5)) {
         return DeviceHealthState.offline;
       }
       return DeviceHealthState.online;
@@ -247,31 +248,39 @@ class DeviceRegistration {
   }
 
   DeviceRegistration copyWith({
+    String? id,
+    String? deviceId,
     String? deviceName,
+    String? deviceModel,
     String? operatorName,
+    String? platform,
+    String? osVersion,
+    String? appVersion,
     String? raceId,
     TrackDeviceRole? role,
     DeviceRegistrationStatus? status,
+    String? registeredBy,
+    DateTime? registeredAt,
     DateTime? lastHeartbeatAt,
     DateTime? updatedAt,
     int? batteryPercent,
     double? syncUncertaintyMs,
   }) {
     return DeviceRegistration(
-      id: id,
-      deviceId: deviceId,
+      id: id ?? this.id,
+      deviceId: deviceId ?? this.deviceId,
       deviceName: deviceName ?? this.deviceName,
-      deviceModel: deviceModel,
+      deviceModel: deviceModel ?? this.deviceModel,
       operatorName: operatorName ?? this.operatorName,
-      platform: platform,
-      osVersion: osVersion,
-      appVersion: appVersion,
+      platform: platform ?? this.platform,
+      osVersion: osVersion ?? this.osVersion,
+      appVersion: appVersion ?? this.appVersion,
       eventId: eventId,
       raceId: raceId ?? this.raceId,
       role: role ?? this.role,
       status: status ?? this.status,
-      registeredBy: registeredBy,
-      registeredAt: registeredAt,
+      registeredBy: registeredBy ?? this.registeredBy,
+      registeredAt: registeredAt ?? this.registeredAt,
       lastHeartbeatAt: lastHeartbeatAt ?? this.lastHeartbeatAt,
       updatedAt: updatedAt ?? this.updatedAt,
       batteryPercent: batteryPercent ?? this.batteryPercent,

@@ -301,7 +301,9 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                 ),
               ],
       ),
-      body: _isLoading
+      body: SafeArea(
+        top: false,
+        child: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _clips.isEmpty
               ? Center(
@@ -513,6 +515,7 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                     );
                   },
                 ),
+      ),
     );
   }
 }
