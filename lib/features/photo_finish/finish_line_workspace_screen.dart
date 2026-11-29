@@ -74,7 +74,6 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   String? _broadcastStatusText;
   bool _autoStopEnabled = false; // Default to manual stop so recording never cuts off unexpectedly
   VideoPlayerController? _videoPlayerController;
-  String? _loadedVideoPath;
   XFile? _lastCapturedSnapshot;
   bool _isSyncingFromVideo = false;
 
@@ -361,7 +360,6 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       await vc.initialize();
       await vc.setLooping(false);
       _videoPlayerController = vc;
-      _loadedVideoPath = filePath;
 
       final durationMs = vc.value.duration.inMilliseconds.clamp(100, 3600000);
       final fps = _controller.state.fps;

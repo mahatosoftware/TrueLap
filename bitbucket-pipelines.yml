@@ -1,0 +1,28 @@
+# Bitbucket Pipelines CI/CD Configuration for TrueLap Flutter Application
+image: ghcr.io/cirruslabs/flutter:stable
+
+definitions:
+  caches:
+    pub-cache: ~/.pub-cache
+
+pipelines:
+  default:
+    - step:
+        name: Static Analysis & Automated Tests
+        caches:
+          - pub-cache
+        script:
+          - flutter --version
+          - flutter pub get
+          - flutter analyze
+          - flutter test --coverage
+  pull-requests:
+    '**':
+      - step:
+          name: PR Verification (Lint & Test)
+          caches:
+            - pub-cache
+          script:
+            - flutter pub get
+            - flutter analyze
+            - flutter test

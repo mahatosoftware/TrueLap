@@ -49,9 +49,7 @@ class MultiCameraSyncEngine {
   void registerCamera(SynchronizedCameraStream camera) {
     _cameras.removeWhere((c) => c.cameraId == camera.cameraId);
     _cameras.add(camera);
-    if (_selectedPrimaryCameraId == null) {
-      _selectedPrimaryCameraId = camera.cameraId;
-    }
+    _selectedPrimaryCameraId ??= camera.cameraId;
   }
 
   void selectPrimaryCamera(String cameraId) {

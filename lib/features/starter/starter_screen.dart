@@ -2,11 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
-
-import 'dart:async';
-import 'package:flutter/material.dart';
-import 'package:truelap/core/models/domain_models.dart';
-import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/starter/starter_sound_engine.dart';
 
 class StarterScreen extends StatefulWidget {

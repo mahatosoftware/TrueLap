@@ -43,7 +43,7 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
   late final TextEditingController _operatorController;
   late AnimationController _laserAnim;
   String _selectedRole = 'STARTER_DEVICE';
-  bool _isCameraActive = true;
+  final bool _isCameraActive = true;
   String? _detectedQrPayload;
 
   @override

@@ -182,7 +182,7 @@ class _AuthDialogState extends State<AuthDialog> {
             children: [
               _buildDetailRow('Email / Identity', user.email ?? 'Anonymous Official'),
               const Divider(color: TrueLapColors.cardBorder, height: 16),
-              _buildDetailRow('User UID', (user.uid as String).substring(0, 12) + '...'),
+              _buildDetailRow('User UID', '${(user.uid as String).substring(0, 12)}...'),
               const Divider(color: TrueLapColors.cardBorder, height: 16),
               _buildDetailRow('Firebase Project', 'truelap-prod'),
               const Divider(color: TrueLapColors.cardBorder, height: 16),

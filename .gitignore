@@ -1,9 +1,17 @@
-# Miscellaneous
+# -----------------------------------------------------------------------------
+# TrueLap Git Ignore Rules
+# Configured for Production Bitbucket Check-in
+# -----------------------------------------------------------------------------
+
+# Miscellaneous & OS
 *.class
 *.log
 *.pyc
 *.swp
+*~
 .DS_Store
+._*
+Thumbs.db
 .atom/
 .build/
 .buildlog/
@@ -12,37 +20,136 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# -----------------------------------------------------------------------------
+# Sensitive Credentials, Secrets & Environment Variables
+# -----------------------------------------------------------------------------
+.env
+.env.*
+*.env
+!.env.example
+*.private.*
+*.secret.*
+*service-account*.json
+*credentials*.json
+*firebase-adminsdk*.json
+auth_tokens.json
+client_secret*.json
+secrets/
+
+# Firebase & Google Cloud Configuration Files
+# Untracked so production project IDs and API keys stay private.
+# See *.example files for templates.
+**/google-services.json
+!**/google-services.json.example
+**/GoogleService-Info.plist
+!**/GoogleService-Info.plist.example
+
+# -----------------------------------------------------------------------------
+# Signing Keys, Keystores & Certificates
+# -----------------------------------------------------------------------------
+# Android signing keystores & configs
+key.properties
+**/key.properties
+!**/key.properties.example
+*.jks
+*.keystore
+
+# iOS / macOS certificates & provisioning profiles
+*.mobileprovision
+*.p12
+*.p8
+*.cer
+*.key
+*.pem
+
+# Local SDK & machine paths
+local.properties
+**/local.properties
+
+# -----------------------------------------------------------------------------
+# IDEs & Editors
+# -----------------------------------------------------------------------------
+# IntelliJ / Android Studio
 *.iml
 *.ipr
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# Visual Studio Code
+.vscode/
 
-# Flutter/Dart/Pub related
+# -----------------------------------------------------------------------------
+# Flutter & Dart Build Artifacts
+# -----------------------------------------------------------------------------
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
+.packages
 .pub-cache/
 .pub/
+pubspec-overrides.yaml
 /build/
 /coverage/
 
-# Symbolication related
+# Symbolication & Obfuscation
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Widget Preview
+.widget_preview/
+
+# -----------------------------------------------------------------------------
+# Android Build & Ephemeral Files
+# -----------------------------------------------------------------------------
 /android/app/debug
 /android/app/profile
 /android/app/release
+android/.gradle/
+**/.gradle/
+captures/
+**/captures/
+.cxx/
+**/GeneratedPluginRegistrant.java
 
-# Widget Preview related
-.widget_preview/
+# -----------------------------------------------------------------------------
+# iOS & macOS Build & Ephemeral Files
+# -----------------------------------------------------------------------------
+**/ios/Pods/
+**/macos/Pods/
+**/ios/.symlinks/
+**/macos/.symlinks/
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Flutter/ephemeral/
+**/macos/Flutter/ephemeral/
+**/DerivedData/
+**/xcuserdata/
+*.mode1v3
+*.mode2v3
+*.moved-aside
+*.pbxuser
+*.perspectivev3
+ServiceDefinitions.json
+**/Runner/GeneratedPluginRegistrant.*
+
+# -----------------------------------------------------------------------------
+# Desktop (Windows & Linux) Ephemeral Files
+# -----------------------------------------------------------------------------
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+x64/
+x86/
+
+# -----------------------------------------------------------------------------
+# Fastlane & CI Output
+# -----------------------------------------------------------------------------
+**/fastlane/report.xml
+**/fastlane/Preview.html
+**/fastlane/screenshots
+**/fastlane/test_output

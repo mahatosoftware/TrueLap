@@ -1,0 +1,8 @@
+# Example Android Keystore signing configuration
+# Copy this file to 'android/key.properties' and fill in your secure release credentials.
+# Do NOT check key.properties or keystore files into version control!
+
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+storeFile=/path/to/your/upload-keystore.jks

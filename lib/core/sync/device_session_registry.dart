@@ -252,6 +252,7 @@ class DeviceSessionRegistry with ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   void dispose() {
     _heartbeatTimer?.cancel();
     super.dispose();
