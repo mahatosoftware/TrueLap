@@ -34,6 +34,7 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
   final Stream<List<TimingObservation>>? observationStream;
   final Stream<List<Race>>? raceStream;
   final String? initialVideoPath;
+  final bool isDeviceRegistered;
   final Future<void> Function({required bool isOpen, required bool isArmed, required bool isRecording})? onPresenceUpdate;
 
   const FinishLineWorkspaceScreen({
@@ -49,6 +50,7 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
     this.observationStream,
     this.raceStream,
     this.initialVideoPath,
+    this.isDeviceRegistered = true,
     this.onPresenceUpdate,
   });
 
@@ -56,7 +58,8 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
   State<FinishLineWorkspaceScreen> createState() => _FinishLineWorkspaceScreenState();
 }
 
-class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
+class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
+    with WidgetsBindingObserver {
   late MotionPlaybackController _controller;
   late final LiveCameraService _liveCameraService;
   bool _isLiveCameraMode = false;
@@ -98,6 +101,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final primaryCam = widget.cameraSyncEngine.primaryCamera;
     final fps = primaryCam?.fps ?? 120;
 
@@ -154,10 +158,12 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
     _liveCameraService.initialize();
     if (widget.startInLiveCameraMode && (widget.initialVideoPath == null || widget.initialVideoPath!.isEmpty)) {
       _isLiveCameraMode = true;
-      _liveCameraService.setAutoArmed(true);
+      if (widget.isDeviceRegistered) {
+        _liveCameraService.setAutoArmed(true);
+      }
     }
 
-    if (widget.onPresenceUpdate != null) {
+    if (widget.onPresenceUpdate != null && widget.isDeviceRegistered) {
       widget.onPresenceUpdate!(
         isOpen: true,
         isArmed: _liveCameraService.isAutoArmed,
@@ -285,7 +291,13 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _liveCameraService.handleAppLifecycleChange(state);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _presenceTimer?.cancel();
     widget.onPresenceUpdate?.call(isOpen: false, isArmed: false, isRecording: false);
     try {
@@ -309,7 +321,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   }
 
   Future<void> _handleRemoteT0Signal(String sourceLabel) async {
-    if (!_liveCameraService.isAutoArmed || _liveCameraService.isRecording) return;
+    if (!widget.isDeviceRegistered || !_liveCameraService.isAutoArmed || _liveCameraService.isRecording) return;
     final window = _autoStopEnabled
         ? LiveCameraService.recommendedRecordWindowForDiscipline(widget.race.discipline)
         : null;

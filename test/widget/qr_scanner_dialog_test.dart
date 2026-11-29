@@ -52,7 +52,9 @@ void main() {
 
     // Submit join
     await tester.tap(find.byKey(const Key('btn_confirm_join_session')));
-    await tester.pump(const Duration(milliseconds: 200));
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     expect(joinedPin, equals('482910'));
     expect(joinedRole, equals('STARTER_DEVICE'));

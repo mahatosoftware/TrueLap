@@ -26,31 +26,28 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
 
   // Step 1: Tournament Details
   final String _tournamentId = Tournament.generateTournamentId();
-  final _nameCtrl = TextEditingController(text: 'Annual Athletics Championship 2026');
-  final _venueCtrl = TextEditingController(text: 'Main Synthetic Track');
+  final _nameCtrl = TextEditingController();
+  final _venueCtrl = TextEditingController();
   final _pinCtrl = TextEditingController(text: Tournament.generateSessionPin());
 
   // Step 2: Track & Lane Count
   int _laneCount = 8;
 
   // Step 3: Categories
-  final List<String> _categories = ['Boys U16', 'Girls U16'];
+  final List<String> _categories = [];
   final _newCatCtrl = TextEditingController();
 
   // Step 4: Events per Category
-  final List<Map<String, dynamic>> _eventSpecs = [
-    {'category': 'Boys U16', 'discipline': '100m Sprint', 'distance': 100},
-    {'category': 'Girls U16', 'discipline': '100m Sprint', 'distance': 100},
-  ];
-  String _selectedCatForNewEvent = 'Boys U16';
-  final _newDiscCtrl = TextEditingController(text: '200m Dash');
-  final _newDistCtrl = TextEditingController(text: '200');
+  final List<Map<String, dynamic>> _eventSpecs = [];
+  String? _selectedCatForNewEvent;
+  final _newDiscCtrl = TextEditingController();
+  final _newDistCtrl = TextEditingController();
 
   // Step 5: Participants
   final List<Participant> _participants = [];
   final _pNameCtrl = TextEditingController();
   final _pBibCtrl = TextEditingController();
-  final _pTeamCtrl = TextEditingController(text: 'Red House');
+  final _pTeamCtrl = TextEditingController();
   final _pSeedCtrl = TextEditingController();
 
   // Step 6: Format & Qualification Rules
@@ -64,7 +61,6 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
   @override
   void initState() {
     super.initState();
-    _loadSampleParticipants();
   }
 
   @override
@@ -107,6 +103,16 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
   }
 
   void _loadSampleParticipants() {
+    if (_categories.isEmpty) {
+      _categories.addAll(['Boys U16', 'Girls U16']);
+      _selectedCatForNewEvent = 'Boys U16';
+    }
+    if (_eventSpecs.isEmpty) {
+      _eventSpecs.addAll([
+        {'category': 'Boys U16', 'discipline': '100m Sprint', 'distance': 100},
+        {'category': 'Girls U16', 'discipline': '100m Sprint', 'distance': 100},
+      ]);
+    }
     if (_participants.isNotEmpty) return;
     final teams = ['Red House', 'Blue House', 'Green House', 'Gold House'];
     for (int i = 0; i < 10; i++) {
@@ -330,6 +336,18 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
                     icon: const Icon(Icons.arrow_forward, size: 18),
                     label: const Text('Next'),
                     onPressed: () {
+                      if (_step == 2 && _categories.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please add at least one category before proceeding.')),
+                        );
+                        return;
+                      }
+                      if (_step == 3 && _eventSpecs.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please add at least one event before proceeding.')),
+                        );
+                        return;
+                      }
                       if (_step == 5) _generatePreview();
                       setState(() => _step++);
                     },
@@ -385,13 +403,21 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
             TextField(
               key: const Key('wizard_tournament_name'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(labelText: 'Tournament Name', border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Tournament Name',
+                hintText: 'e.g. Annual Athletics Meet',
+                border: OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
               key: const Key('wizard_tournament_venue'),
               controller: _venueCtrl,
-              decoration: const InputDecoration(labelText: 'Venue / Track', border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Venue / Track',
+                hintText: 'e.g. Main Synthetic Track A',
+                border: OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -450,34 +476,59 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
               ],
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _categories.map((c) {
-                return Chip(
-                  label: Text(c),
-                  onDeleted: _categories.length > 1
-                      ? () => setState(() {
-                            _categories.remove(c);
-                            _eventSpecs.removeWhere((e) => e['category'] == c);
-                            if (!_categories.contains(_selectedCatForNewEvent)) {
-                              _selectedCatForNewEvent = _categories.first;
-                            }
-                          })
-                      : null,
-                );
-              }).toList(),
-            ),
+            if (_categories.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No categories added yet. Enter a category name (e.g. "Senior Men", "Girls U-16") and tap Add.',
+                  style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
+                ),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _categories.map((c) {
+                  return Chip(
+                    label: Text(c),
+                    onDeleted: () => setState(() {
+                      _categories.remove(c);
+                      _eventSpecs.removeWhere((e) => e['category'] == c);
+                      if (_categories.isNotEmpty && !_categories.contains(_selectedCatForNewEvent)) {
+                        _selectedCatForNewEvent = _categories.first;
+                      } else if (_categories.isEmpty) {
+                        _selectedCatForNewEvent = null;
+                      }
+                    }),
+                  );
+                }).toList(),
+              ),
           ],
         );
       case 3:
+        if (_categories.isEmpty) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Events Under Each Category', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 24),
+              const Center(
+                child: Text(
+                  'Please add at least one category in Step 3 before configuring events.',
+                  style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
+                ),
+              ),
+            ],
+          );
+        }
+        final activeCategory = _categories.contains(_selectedCatForNewEvent) ? _selectedCatForNewEvent! : _categories.first;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Events Under Each Category', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _categories.contains(_selectedCatForNewEvent) ? _selectedCatForNewEvent : _categories.first,
+              value: activeCategory,
               decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
               items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
               onChanged: (v) {
@@ -491,7 +542,7 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
                   flex: 2,
                   child: TextField(
                     controller: _newDiscCtrl,
-                    decoration: const InputDecoration(labelText: 'Event (e.g. 200m Dash)', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(labelText: 'Event (e.g. 100m Sprint)', border: OutlineInputBorder()),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -510,10 +561,12 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
                     if (disc.isNotEmpty) {
                       setState(() {
                         _eventSpecs.add({
-                          'category': _selectedCatForNewEvent,
+                          'category': activeCategory,
                           'discipline': disc,
                           'distance': dist,
                         });
+                        _newDiscCtrl.clear();
+                        _newDistCtrl.clear();
                       });
                     }
                   },
@@ -522,19 +575,30 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
               ],
             ),
             const SizedBox(height: 12),
-            ..._eventSpecs.asMap().entries.map((entry) {
-              final idx = entry.key;
-              final spec = entry.value;
-              return ListTile(
-                dense: true,
-                title: Text('${spec['category']} — ${spec['discipline']}', style: TextStyle(color: onSurface)),
-                subtitle: Text('${spec['distance']}m', style: const TextStyle(color: TrueLapColors.textMuted)),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline, color: TrueLapColors.falseStartRed, size: 18),
-                  onPressed: _eventSpecs.length > 1 ? () => setState(() => _eventSpecs.removeAt(idx)) : null,
+            if (_eventSpecs.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: Text(
+                    'No events configured yet. Select a category, enter event discipline & distance, and tap Add.',
+                    style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
+                  ),
                 ),
-              );
-            }),
+              )
+            else
+              ..._eventSpecs.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final spec = entry.value;
+                return ListTile(
+                  dense: true,
+                  title: Text('${spec['category']} — ${spec['discipline']}', style: TextStyle(color: onSurface)),
+                  subtitle: Text('${spec['distance']}m', style: const TextStyle(color: TrueLapColors.textMuted)),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline, color: TrueLapColors.falseStartRed, size: 18),
+                    onPressed: () => setState(() => _eventSpecs.removeAt(idx)),
+                  ),
+                );
+              }),
           ],
         );
       case 4:
@@ -660,19 +724,30 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
           children: [
             const Text('Generated Heats & Schedule Preview', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 12),
-            ..._previewEvents.map((ev) {
-              final heats = ev.rounds.isNotEmpty ? ev.rounds.first.heats : const <Heat>[];
-              return Card(
-                color: surfaceBg,
-                child: ListTile(
-                  title: Text('${ev.categoryName} — ${ev.discipline}', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
-                  subtitle: Text(
-                    '${heats.length} Heat(s) • ${heats.fold<int>(0, (sum, h) => sum + h.lanes.length)} Athletes',
-                    style: const TextStyle(color: TrueLapColors.textMuted),
+            if (_previewEvents.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text(
+                    'No events configured. Please go back to Step 4 and add at least one event.',
+                    style: TextStyle(color: TrueLapColors.amberWarning),
                   ),
                 ),
-              );
-            }),
+              )
+            else
+              ..._previewEvents.map((ev) {
+                final heats = ev.rounds.isNotEmpty ? ev.rounds.first.heats : const <Heat>[];
+                return Card(
+                  color: surfaceBg,
+                  child: ListTile(
+                    title: Text('${ev.categoryName} — ${ev.discipline}', style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      '${heats.length} Heat(s) • ${heats.fold<int>(0, (sum, h) => sum + h.lanes.length)} Athletes',
+                      style: const TextStyle(color: TrueLapColors.textMuted),
+                    ),
+                  ),
+                );
+              }),
           ],
         );
       default:

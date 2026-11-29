@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:truelap/core/models/device_registration_models.dart';
+import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/services/device_registration_service.dart';
 import 'package:truelap/core/services/firestore_service.dart';
 import 'package:truelap/core/sync/device_session_registry.dart';
@@ -261,7 +262,16 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
   // --- STEP-BY-STEP REGISTRATION WORKFLOW SHEET ---
   void _openRegistrationWorkflow({TrackDeviceRole? preselectedRole}) {
     TrackDeviceRole? selectedRole = preselectedRole;
-    final nameCtrl = TextEditingController(text: _discoveredDevice?.deviceName ?? 'Trackside Device');
+    final detectedName =
+        _discoveredDevice?.deviceName ?? DeviceSessionRegistry.instance.cachedIdentity.modelName;
+    final nameCtrl = TextEditingController(text: detectedName);
+    if (_discoveredDevice == null) {
+      _discoverLocalDevice().then((_) {
+        if (mounted && _discoveredDevice != null && nameCtrl.text == detectedName) {
+          nameCtrl.text = _discoveredDevice!.deviceName;
+        }
+      });
+    }
     final operatorCtrl = TextEditingController(text: widget.currentUserName ?? '');
     bool submitting = false;
     String? errorMsg;
@@ -448,6 +458,28 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                                 actorUserId: widget.currentUserId,
                                 operatorName: operatorCtrl.text.trim(),
                               );
+                              if (widget.firestoreService != null) {
+                                try {
+                                  await widget.firestoreService!.upsertDeviceSession(
+                                    _effectiveEventId,
+                                    DeviceSession(
+                                      deviceId: customDev.deviceId,
+                                      modelName: customDev.deviceName,
+                                      operatorName: operatorCtrl.text.trim().isEmpty
+                                          ? null
+                                          : operatorCtrl.text.trim(),
+                                      role: selectedRole == TrackDeviceRole.starterDevice
+                                          ? DeviceRole.starter
+                                          : (selectedRole == TrackDeviceRole.scoreboard
+                                              ? DeviceRole.scoreboard
+                                              : DeviceRole.finishCamera),
+                                      batteryLevel: customDev.batteryPercent.toDouble(),
+                                      isReady: true,
+                                      lastHeartbeat: DateTime.now(),
+                                    ),
+                                  );
+                                } catch (_) {}
+                              }
                               if (!ctx.mounted) return;
                               Navigator.pop(ctx);
                               if (mounted) {
@@ -584,7 +616,16 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
 
   // --- LEGACY / QUICK PAIR MODAL (Preserved for compatibility & remote manual pairing) ---
   void _showAddDeviceDialog() {
-    final nameCtrl = TextEditingController(text: 'Finish Camera Pixel 8 Pro');
+    final detectedName =
+        _discoveredDevice?.deviceName ?? DeviceSessionRegistry.instance.cachedIdentity.modelName;
+    final nameCtrl = TextEditingController(text: detectedName);
+    if (_discoveredDevice == null) {
+      _discoverLocalDevice().then((_) {
+        if (mounted && _discoveredDevice != null && nameCtrl.text == detectedName) {
+          nameCtrl.text = _discoveredDevice!.deviceName;
+        }
+      });
+    }
     final operatorCtrl = TextEditingController(text: widget.currentUserName ?? '');
     TrackDeviceRole selectedRole = _activeStarter == null
         ? TrackDeviceRole.starterDevice
@@ -599,7 +640,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
+        builder: (ctx, setSheetState) => SingleChildScrollView(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
@@ -715,6 +756,28 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                       actorUserId: widget.currentUserId,
                       operatorName: operatorCtrl.text.trim(),
                     );
+                    if (widget.firestoreService != null) {
+                      try {
+                        await widget.firestoreService!.upsertDeviceSession(
+                          _effectiveEventId,
+                          DeviceSession(
+                            deviceId: devId,
+                            modelName: devName,
+                            operatorName: operatorCtrl.text.trim().isEmpty
+                                ? null
+                                : operatorCtrl.text.trim(),
+                            role: selectedRole == TrackDeviceRole.starterDevice
+                                ? DeviceRole.starter
+                                : (selectedRole == TrackDeviceRole.scoreboard
+                                    ? DeviceRole.scoreboard
+                                    : DeviceRole.finishCamera),
+                            batteryLevel: 100.0,
+                            isReady: true,
+                            lastHeartbeat: DateTime.now(),
+                          ),
+                        );
+                      } catch (_) {}
+                    }
                     if (!ctx.mounted) return;
                     Navigator.pop(ctx);
                     if (mounted) {
@@ -969,9 +1032,13 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                             style: TextStyle(color: TrueLapColors.textMuted, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            widget.sessionPin,
-                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: TrueLapColors.electricBlue, letterSpacing: 3.5),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              widget.sessionPin,
+                              style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: TrueLapColors.electricBlue, letterSpacing: 3.5),
+                            ),
                           ),
                           const SizedBox(height: 6),
                           Wrap(
@@ -1082,14 +1149,19 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                         child: Text(
                           'Hybrid Network Routing',
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Text(
-                        _networkManager.channelBadgeLabel,
-                        style: TextStyle(
-                          color: _networkManager.isWifiActive ? TrueLapColors.emeraldVerified : Colors.cyanAccent,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: Text(
+                          _networkManager.channelBadgeLabel,
+                          style: TextStyle(
+                            color: _networkManager.isWifiActive ? TrueLapColors.emeraldVerified : Colors.cyanAccent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -1124,7 +1196,14 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                 ),
                 title: Row(
                   children: [
-                    const Text('THIS DEVICE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    const Flexible(
+                      child: Text(
+                        'THIS DEVICE',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

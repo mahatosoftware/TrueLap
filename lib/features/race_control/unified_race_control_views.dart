@@ -265,7 +265,11 @@ class RaceControlWorkspaceView extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${currentRace.category} — ${currentRace.discipline}',
+                          currentRace.discipline.isNotEmpty
+                              ? (currentRace.category.isNotEmpty
+                                  ? '${currentRace.category} — ${currentRace.discipline}'
+                                  : currentRace.discipline)
+                              : 'No Active Race Scheduled',
                           style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                       ),

@@ -1,8 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/app/truelap_app.dart';
+import 'package:truelap/core/models/domain_models.dart';
 
 void main() {
+  final testEvent = Event(
+    id: 'evt_competition_2026',
+    orgId: 'org_primary',
+    name: 'Athletics Championship 2026',
+    venue: 'Main Synthetic Track & Field',
+    startDate: DateTime(2026, 1, 1),
+    endDate: DateTime(2026, 1, 3),
+    sessionPin: '482910',
+  );
+
   testWidgets('TrueLap app launches into TrueLap Dashboard and navigates modules', (tester) async {
     // Landscape tablet viewport
     tester.view.physicalSize = const Size(1280, 800);
@@ -10,7 +21,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const TrueLapApp(initialUserAuthenticated: true));
+    await tester.pumpWidget(TrueLapApp(
+      initialUserAuthenticated: true,
+      initialEvent: testEvent,
+    ));
 
     // Verify App Bar Branding & Event title
     expect(find.text('TrueLap'), findsOneWidget);
@@ -65,7 +79,7 @@ void main() {
     await tester.tap(find.byKey(const Key('home_btn_starter')));
     await tester.pumpAndSettle();
 
-    expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+    expect(find.text('WAITING FOR CAMERA'), findsOneWidget);
     expect(find.byKey(const Key('btn_marks')), findsOneWidget);
   });
 
@@ -76,7 +90,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const TrueLapApp(initialUserAuthenticated: true));
+    await tester.pumpWidget(TrueLapApp(
+      initialUserAuthenticated: true,
+      initialEvent: testEvent,
+    ));
     await tester.pumpAndSettle();
 
     expect(find.text('TrueLap'), findsOneWidget);

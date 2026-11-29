@@ -125,6 +125,7 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   late final FirebaseAuthService _authService;
   bool _mockAuthenticated = false;
+  bool _isNewUserSession = false;
   StreamSubscription<dynamic>? _sub;
 
   @override
@@ -160,6 +161,7 @@ class _AuthGateState extends State<AuthGate> {
     if (mounted) {
       setState(() {
         _mockAuthenticated = false;
+        _isNewUserSession = false;
       });
     }
   }
@@ -170,12 +172,16 @@ class _AuthGateState extends State<AuthGate> {
       return LoginScreen(
         authService: _authService,
         onLoginSuccess: _onLoginSuccess,
+        onNewUserRegistered: () {
+          _isNewUserSession = true;
+        },
       );
     }
 
     return TrueLapHomeScreen(
       authService: _authService,
       onSignOut: _onSignOut,
+      requireTournamentOnboarding: _isNewUserSession,
       initialEvent: widget.initialEvent,
       initialRace: widget.initialRace,
       initialRaces: widget.initialRaces,
@@ -199,6 +205,7 @@ class TrueLapHomeScreen extends StatefulWidget {
   final List<Participant>? initialParticipants;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final bool requireTournamentOnboarding;
 
   const TrueLapHomeScreen({
     super.key,
@@ -212,6 +219,7 @@ class TrueLapHomeScreen extends StatefulWidget {
     this.initialParticipants,
     this.themeMode = ThemeMode.dark,
     this.onThemeModeChanged,
+    this.requireTournamentOnboarding = false,
   });
 
   @override
@@ -220,6 +228,7 @@ class TrueLapHomeScreen extends StatefulWidget {
 
 class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  late bool _showTournamentLobby;
   int _selectedTabIndex = 1; // 0 = Tournaments, 1 = Race Control (Default), 2 = Results
   bool _isDesktopDrawerExpanded = true;
   TrueLapNavDestination _drawerDestination = TrueLapNavDestination.raceControl;
@@ -246,7 +255,9 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   final bool _autoAdjudicateOnOpen = true;
   StreamSubscription<List<Race>>? _racesSubscription;
   StreamSubscription<List<DeviceRegistration>>? _deviceRegSub;
+  StreamSubscription<List<DeviceSession>>? _firestoreDeviceSub;
   List<DeviceRegistration> _registeredDevices = [];
+  Set<String> _firestoreRegisteredDeviceIds = {};
   Timer? _liveRaceTimer;
   DateTime? _raceStartedAt;
   int _liveRaceElapsedMillis = 0;
@@ -258,6 +269,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _showTournamentLobby = widget.requireTournamentOnboarding;
 
     _authService = widget.authService ?? FirebaseAuthService();
     _firestoreService = FirestoreService();
@@ -265,64 +277,51 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       if (mounted) setState(() {});
     });
 
-    _currentEvent = widget.initialEvent ?? Event(
-      id: 'evt_competition_${DateTime.now().year}',
-      orgId: 'org_primary',
-      name: 'Athletics Championship 2026',
-      venue: 'Main Synthetic Track & Field',
-      startDate: DateTime.now(),
-      endDate: DateTime.now().add(const Duration(days: 2)),
-      sessionPin: '482910',
-    );
-    DeviceSessionRegistry.instance.setSessionPin(_currentEvent.effectiveSessionPin);
+    _currentEvent = widget.initialEvent ??
+        Event(
+          id: 'evt_meet_${DateTime.now().year}',
+          orgId: 'org_primary',
+          name: 'Track & Field Meet',
+          venue: 'Main Synthetic Track & Field',
+          startDate: DateTime.now(),
+          endDate: DateTime.now().add(const Duration(days: 2)),
+          sessionPin: Tournament.generateSessionPin(),
+        );
+    if (_currentEvent.effectiveSessionPin.isNotEmpty) {
+      DeviceSessionRegistry.instance.setSessionPin(_currentEvent.effectiveSessionPin);
+    }
 
-    final defaultRace = widget.initialRace ?? const Race(
-      id: 'race_100m_01',
-      eventId: 'evt_competition_2026',
-      sportType: 'ATHLETICS',
-      category: 'Open Category',
-      discipline: '100m Sprint',
-      distanceMeters: 100,
-      state: RaceLifecycleState.ready,
-    );
+    final defaultRace = widget.initialRace ??
+        (widget.initialRaces?.isNotEmpty == true
+            ? widget.initialRaces!.first
+            : const Race(
+                id: '',
+                eventId: '',
+                sportType: 'ATHLETICS',
+                category: '',
+                discipline: '',
+                distanceMeters: 100,
+                state: RaceLifecycleState.ready,
+              ));
 
-    _races = widget.initialRaces ?? [
-      defaultRace,
-      const Race(
-        id: 'race_200m_01',
-        eventId: 'evt_competition_2026',
-        sportType: 'ATHLETICS',
-        category: 'Girls U-16',
-        discipline: '200m Sprint',
-        distanceMeters: 200,
-        state: RaceLifecycleState.scheduled,
-      ),
-      const Race(
-        id: 'race_400m_01',
-        eventId: 'evt_competition_2026',
-        sportType: 'ATHLETICS',
-        category: 'Senior Men',
-        discipline: '400m Sprint',
-        distanceMeters: 400,
-        state: RaceLifecycleState.scheduled,
-      ),
-    ];
+    _races = widget.initialRaces ?? [];
 
     _currentRace = defaultRace;
 
-    final defaultHeat = widget.initialHeat ?? const Heat(
-      id: 'heat_100m_01',
-      raceId: 'race_100m_01',
-      heatNumber: 1,
-      lanes: [],
-    );
+    final defaultHeat = widget.initialHeat ??
+        Heat(
+          id: defaultRace.id.isNotEmpty ? '${defaultRace.id}_heat_1' : '',
+          raceId: defaultRace.id,
+          heatNumber: 1,
+          lanes: const [],
+        );
 
     _raceHeats = {
-      defaultRace.id: defaultHeat,
+      if (defaultRace.id.isNotEmpty) defaultRace.id: defaultHeat,
     };
 
     _raceRankings = {
-      defaultRace.id: widget.initialRankings ?? [],
+      if (defaultRace.id.isNotEmpty) defaultRace.id: widget.initialRankings ?? [],
     };
 
     _currentHeat = defaultHeat;
@@ -332,8 +331,17 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     _tournamentController = TournamentRaceControlController();
     _rbacService = TournamentRbacService();
     _deviceRegistrationService = DeviceRegistrationService();
-    _seedInitialTournamentIntoController();
-    _subscribeDeviceRegistrations();
+    DeviceSessionRegistry.instance.getLocalDeviceIdentity();
+    _seedTournamentIntoController(
+      _currentEvent,
+      races: _races,
+      heat: defaultHeat,
+      rankings: widget.initialRankings,
+      participants: widget.initialParticipants,
+    );
+    if (_currentEvent.id.isNotEmpty) {
+      _subscribeDeviceRegistrations();
+    }
 
     _cameraSyncEngine = MultiCameraSyncEngine();
     _cameraSyncEngine.registerCamera(const SynchronizedCameraStream(
@@ -360,36 +368,39 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       syncUncertaintyMillis: 1.2,
     ));
 
-    // Auto-sync initial competition fixtures to Cloud Firestore if signed in
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_authService.currentUser != null) {
-        _syncToCloudFirestore(showNotification: false);
+    // Restore any existing persisted tournament state; DO NOT auto-upload mock fixtures to cloud
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _tournamentController.restoreState();
+      if (_tournamentController.tournaments.isNotEmpty && mounted) {
+        _syncFromTournamentController();
       }
       _refreshRecordingDeviceEligibility();
     });
 
     // Listen for real-time race lifecycle updates from remote devices (Starter / Judge)
-    _racesSubscription = _firestoreService.streamRaces(_currentEvent.id).listen((remoteRaces) {
-      if (!mounted || remoteRaces.isEmpty) return;
-      final matching = remoteRaces.where((r) => r.id == _currentRace.id).toList();
-      if (matching.isNotEmpty) {
-        final remoteCurrent = matching.first;
-        if (remoteCurrent.state != _currentRace.state) {
-          setState(() {
-            _currentRace = remoteCurrent;
-            final idx = _races.indexWhere((r) => r.id == remoteCurrent.id);
-            if (idx != -1) {
-              _races[idx] = remoteCurrent;
+    if (_currentEvent.id.isNotEmpty) {
+      _racesSubscription = _firestoreService.streamRaces(_currentEvent.id).listen((remoteRaces) {
+        if (!mounted || remoteRaces.isEmpty) return;
+        final matching = remoteRaces.where((r) => r.id == _currentRace.id).toList();
+        if (matching.isNotEmpty) {
+          final remoteCurrent = matching.first;
+          if (remoteCurrent.state != _currentRace.state) {
+            setState(() {
+              _currentRace = remoteCurrent;
+              final idx = _races.indexWhere((r) => r.id == remoteCurrent.id);
+              if (idx != -1) {
+                _races[idx] = remoteCurrent;
+              }
+            });
+            if (remoteCurrent.state == RaceLifecycleState.inProgress) {
+              _startLiveRaceClock();
+            } else {
+              _stopLiveRaceClock();
             }
-          });
-          if (remoteCurrent.state == RaceLifecycleState.inProgress) {
-            _startLiveRaceClock();
-          } else {
-            _stopLiveRaceClock();
           }
         }
-      }
-    });
+      });
+    }
   }
 
   void _startLiveRaceClock() {
@@ -419,14 +430,33 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   void dispose() {
     _racesSubscription?.cancel();
     _deviceRegSub?.cancel();
+    _firestoreDeviceSub?.cancel();
     _liveRaceTimer?.cancel();
     _tournamentController.dispose();
     _athletesRouteRevision.dispose();
     super.dispose();
   }
 
+  bool get _isCurrentDeviceRegistered {
+    final devId = DeviceSessionRegistry.instance.cachedIdentity.deviceId;
+    return _registeredDevices.any(
+          (d) =>
+              d.eventId == _currentEvent.id &&
+              d.status == DeviceRegistrationStatus.active &&
+              d.deviceId == devId,
+        ) ||
+        _firestoreRegisteredDeviceIds.contains(devId) ||
+        DeviceSessionRegistry.instance.devices.any(
+          (d) => d.id == devId && d.isSyncLocked,
+        );
+  }
+
   void _subscribeDeviceRegistrations() {
     _deviceRegSub?.cancel();
+    _firestoreDeviceSub?.cancel();
+    _registeredDevices = [];
+    _firestoreRegisteredDeviceIds = {};
+    DeviceSessionRegistry.instance.setActiveTournament(_currentEvent.id);
     _deviceRegSub = _deviceRegistrationService.streamRegistrations(_currentEvent.id).listen(
       (regs) {
         if (mounted) {
@@ -435,13 +465,36 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       },
       onError: (_) {},
     );
+    _firestoreDeviceSub = _firestoreService.streamDeviceSessions(_currentEvent.id).listen(
+      (sessions) {
+        if (mounted) {
+          setState(() {
+            _firestoreRegisteredDeviceIds = sessions
+                .where((s) => s.isReady)
+                .map((s) => s.deviceId)
+                .toSet();
+          });
+        }
+      },
+      onError: (_) {},
+    );
   }
 
-  void _seedInitialTournamentIntoController() {
+  void _seedTournamentIntoController(
+    Event event, {
+    List<Race>? races,
+    Heat? heat,
+    List<RankedAthlete>? rankings,
+    List<Participant>? participants,
+  }) {
+    if (event.id.isEmpty) return;
+    final eventRaces = races ?? _races;
+    if (eventRaces.isEmpty) return;
     final events = <TournamentEvent>[];
-    for (int i = 0; i < _races.length; i++) {
-      final r = _races[i];
-      final h = _raceHeats[r.id] ??
+    for (int i = 0; i < eventRaces.length; i++) {
+      final r = eventRaces[i];
+      final h = heat ??
+          _raceHeats[r.id] ??
           Heat(
             id: '${r.id}_heat_1',
             raceId: r.id,
@@ -452,7 +505,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       events.add(
         TournamentEvent(
           id: r.id,
-          tournamentId: _currentEvent.id,
+          tournamentId: event.id,
           categoryId: 'cat_${r.category.toLowerCase().replaceAll(' ', '_')}',
           categoryName: r.category,
           discipline: r.discipline,
@@ -472,9 +525,9 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     }
 
     final initialHeatResults = <String, OfficialResult>{};
-    for (final entry in _raceRankings.entries) {
+    for (final entry in (rankings != null && eventRaces.isNotEmpty ? {eventRaces.first.id: rankings} : _raceRankings).entries) {
       if (entry.value.isNotEmpty) {
-        final h = _raceHeats[entry.key];
+        final h = _raceHeats[entry.key] ?? heat;
         if (h != null) {
           initialHeatResults[h.id] = OfficialResult(
             id: 'res_${h.id}',
@@ -492,25 +545,25 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     }
 
     final initialTournament = Tournament(
-      id: _currentEvent.id,
-      orgId: _currentEvent.orgId,
-      name: _currentEvent.name,
-      venue: _currentEvent.venue,
-      laneCount: _currentEvent.laneCount,
-      startDate: _currentEvent.startDate,
-      endDate: _currentEvent.endDate,
-      sessionPin: _currentEvent.effectiveSessionPin,
-      categories: _races
+      id: event.id,
+      orgId: event.orgId,
+      name: event.name,
+      venue: event.venue,
+      laneCount: event.laneCount,
+      startDate: event.startDate,
+      endDate: event.endDate,
+      sessionPin: event.effectiveSessionPin,
+      categories: eventRaces
           .map((r) => EventCategory(
                 id: 'cat_${r.category.toLowerCase().replaceAll(' ', '_')}',
-                eventId: _currentEvent.id,
+                eventId: event.id,
                 name: r.category,
               ))
           .toList(),
       events: events,
-      participants: _eventParticipants,
+      participants: participants ?? _eventParticipants,
       heatResults: initialHeatResults,
-      scoringRules: _currentEvent.scoringRules,
+      scoringRules: event.scoringRules,
     );
 
     final creatorId = _authService.currentUser?.uid ?? 'user_director_01';
@@ -521,6 +574,50 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       creatorEmail: _authService.currentUser?.email ?? 'director@truelap.app',
     );
     _tournamentController.upsertTournament(ownedTournament, activateFirstHeat: true);
+  }
+
+  void _seedDemoTournament() {
+    final demoEvent = Event(
+      id: 'evt_demo_${DateTime.now().year}',
+      orgId: 'org_primary',
+      name: 'Demo Athletics Meet',
+      venue: 'Main Synthetic Track & Field',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 2)),
+      sessionPin: Tournament.generateSessionPin(),
+    );
+    final demoRace = const Race(
+      id: 'race_demo_100m',
+      eventId: 'evt_demo_2026',
+      sportType: 'ATHLETICS',
+      category: 'Open Category',
+      discipline: '100m Sprint',
+      distanceMeters: 100,
+      state: RaceLifecycleState.ready,
+    );
+    final demoRaces = [
+      demoRace,
+      const Race(
+        id: 'race_demo_200m',
+        eventId: 'evt_demo_2026',
+        sportType: 'ATHLETICS',
+        category: 'Girls U-16',
+        discipline: '200m Sprint',
+        distanceMeters: 200,
+        state: RaceLifecycleState.scheduled,
+      ),
+      const Race(
+        id: 'race_demo_400m',
+        eventId: 'evt_demo_2026',
+        sportType: 'ATHLETICS',
+        category: 'Senior Men',
+        discipline: '400m Sprint',
+        distanceMeters: 400,
+        state: RaceLifecycleState.scheduled,
+      ),
+    ];
+    _seedTournamentIntoController(demoEvent, races: demoRaces);
+    _syncFromTournamentController();
   }
 
   void _syncFromTournamentController() {
@@ -678,7 +775,11 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       );
       await _tournamentController.upsertTournament(owned, activateFirstHeat: true);
       _syncFromTournamentController();
-      setState(() => _selectedTabIndex = 1); // Automatically open Race Control
+      await _syncToCloudFirestore(showNotification: false);
+      setState(() {
+        _showTournamentLobby = false;
+        _selectedTabIndex = 1; // Automatically open Race Control
+      });
     }
   }
 
@@ -735,6 +836,16 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           race: _currentRace,
           heat: _currentHeat,
           finishCameraPresenceStream: _firestoreService.streamFinishCameraPresence(_currentEvent.id),
+          registeredDevicesStream: _deviceRegistrationService.streamRegistrations(_currentEvent.id),
+          firestoreDeviceSessionsStream: _firestoreService.streamDeviceSessions(_currentEvent.id),
+          initialRegisteredDeviceIds: {
+            ..._registeredDevices
+                .where((d) => d.status == DeviceRegistrationStatus.active)
+                .map((d) => d.deviceId),
+            ...DeviceSessionRegistry.instance.devices
+                .where((d) => d.isSyncLocked)
+                .map((d) => d.id),
+          },
           onStartTriggered: () async {
             final now = DateTime.now();
             final updatedRace = _currentRace.copyWith(state: RaceLifecycleState.inProgress);
@@ -810,6 +921,14 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   Future<void> _syncToCloudFirestore({bool showNotification = true}) async {
+    if (_currentEvent.id.isEmpty) {
+      if (showNotification && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No active tournament to sync.')),
+        );
+      }
+      return;
+    }
     try {
       int syncedCount = 0;
 
@@ -957,6 +1076,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   void _openDeviceHub() {
+    DeviceSessionRegistry.instance.setActiveTournament(_currentEvent.id);
     DeviceSessionRegistry.instance.setSessionPin(_currentEvent.effectiveSessionPin);
     Navigator.of(context).push(
       MaterialBarPageRoute(
@@ -964,6 +1084,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           sessionPin: _currentEvent.effectiveSessionPin,
           eventId: _currentEvent.id,
           firestoreService: _firestoreService,
+          registrationService: _deviceRegistrationService,
           currentUserName: _currentOperatorName,
           onProceedToStarter: () {
             Navigator.of(context).pop();
@@ -985,10 +1106,13 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           autoAdjudicateOnOpen: _autoAdjudicateOnOpen,
           startInLiveCameraMode: startInLiveCameraMode,
           initialVideoPath: initialVideoPath,
+          isDeviceRegistered: _isCurrentDeviceRegistered,
           observationStream: _firestoreService.streamObservations(_currentRace.id, _currentHeat.id),
           raceStream: _firestoreService.streamRaces(_currentEvent.id),
           onPresenceUpdate: ({required bool isOpen, required bool isArmed, required bool isRecording}) async {
-            final devId = DeviceSessionRegistry.instance.cachedIdentity.deviceId;
+            final identity = await DeviceSessionRegistry.instance.getLocalDeviceIdentity();
+            if (!_isCurrentDeviceRegistered) return;
+            final devId = identity.deviceId;
             try {
               await _firestoreService.setFinishCameraPresence(
                 eventId: _currentEvent.id,
@@ -1345,7 +1469,10 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           displayName: operatorName.isEmpty ? 'Joined Official' : operatorName,
           email: '$joinUserId@truelap.local',
         );
-        setState(() {});
+        _syncFromTournamentController();
+        setState(() {
+          _showTournamentLobby = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: TrueLapColors.emeraldVerified,
@@ -1594,8 +1721,103 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     );
   }
 
+  Widget _buildTournamentOnboardingLobby(BuildContext context) {
+    final userName = _authService.currentUser?.displayName ??
+        _authService.currentUser?.email?.split('@').first ??
+        'Official';
+
+    return Scaffold(
+      key: const Key('screen_tournament_onboarding_lobby'),
+      backgroundColor: TrueLapColors.darkBackground,
+      appBar: AppBar(
+        title: const Text('Join or Create Tournament', style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          if (widget.onSignOut != null)
+            TextButton.icon(
+              onPressed: widget.onSignOut,
+              icon: const Icon(Icons.logout, size: 16),
+              label: const Text('Sign Out'),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(Icons.emoji_events, size: 56, color: TrueLapColors.cyanAccent),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Welcome, $userName!',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Join an existing tournament by scanning its QR code or entering its 7-character Tournament ID + Session PIN, or create a brand-new tournament.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: TrueLapColors.textMuted),
+                  ),
+                  const SizedBox(height: 28),
+                  ElevatedButton.icon(
+                    key: const Key('btn_onboarding_scan_join'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: TrueLapColors.electricBlue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Scan QR / Join Tournament', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    onPressed: _openScanAndJoinTournament,
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    key: const Key('btn_onboarding_create_tournament'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: TrueLapColors.emeraldVerified,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: const Text('Create New Tournament', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    onPressed: () async {
+                      await _openTournamentWizard();
+                      if (mounted && _tournamentController.activeTournament != null) {
+                        setState(() => _showTournamentLobby = false);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    key: const Key('btn_onboarding_skip_demo'),
+                    onPressed: () {
+                      _seedDemoTournament();
+                      setState(() => _showTournamentLobby = false);
+                    },
+                    child: const Text(
+                      'Explore Demo Tournament Workspace',
+                      style: TextStyle(color: TrueLapColors.textMuted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_showTournamentLobby) {
+      return _buildTournamentOnboardingLobby(context);
+    }
+
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 720;
     final isTablet = screenWidth >= 720 && screenWidth < 1100;
@@ -1611,8 +1833,10 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         TournamentRoleMatrix.permissionsFor(effectiveRole);
 
     final drawerWidget = TrueLapNavigationDrawer(
-      activeTournamentName: _currentEvent.name,
-      activeRaceLabel: '${_currentRace.category} — ${_currentRace.discipline} (H${_currentHeat.heatNumber})',
+      activeTournamentName: _currentEvent.name.isNotEmpty ? _currentEvent.name : 'No Active Tournament',
+      activeRaceLabel: _currentRace.discipline.isNotEmpty
+          ? '${_currentRace.category} — ${_currentRace.discipline} (H${_currentHeat.heatNumber})'
+          : 'No Active Race',
       hasActiveRace: isLive,
       selectedDestination: _drawerDestination,
       isPermanent: isDesktop,

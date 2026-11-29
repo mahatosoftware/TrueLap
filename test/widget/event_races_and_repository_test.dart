@@ -1,8 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/app/truelap_app.dart';
+import 'package:truelap/core/models/domain_models.dart';
 
 void main() {
+  final testEvent = Event(
+    id: 'evt_test_01',
+    orgId: 'org_primary',
+    name: 'Test Invitational Meet',
+    venue: 'Synthetic Track A',
+    startDate: DateTime(2026, 1, 1),
+    endDate: DateTime(2026, 1, 3),
+    sessionPin: '482910',
+  );
+
+  final testRaces = [
+    const Race(
+      id: 'race_100m_01',
+      eventId: 'evt_test_01',
+      sportType: 'ATHLETICS',
+      category: 'Open Category',
+      discipline: '100m Sprint',
+      distanceMeters: 100,
+      state: RaceLifecycleState.ready,
+    ),
+    const Race(
+      id: 'race_200m_01',
+      eventId: 'evt_test_01',
+      sportType: 'ATHLETICS',
+      category: 'Girls U-16',
+      discipline: '200m Sprint',
+      distanceMeters: 200,
+      state: RaceLifecycleState.scheduled,
+    ),
+    const Race(
+      id: 'race_400m_01',
+      eventId: 'evt_test_01',
+      sportType: 'ATHLETICS',
+      category: 'Senior Men',
+      discipline: '400m Sprint',
+      distanceMeters: 400,
+      state: RaceLifecycleState.scheduled,
+    ),
+  ];
+
   group('TrueLap Event Setup, Multi-Race Categories & Player Repository Tests', () {
     testWidgets('Officials can switch races and add new race categories on the fly', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
@@ -10,8 +51,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: TrueLapHomeScreen(),
+        MaterialApp(
+          home: TrueLapHomeScreen(
+            initialEvent: testEvent,
+            initialRaces: testRaces,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -42,8 +86,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: TrueLapHomeScreen(),
+        MaterialApp(
+          home: TrueLapHomeScreen(
+            initialEvent: testEvent,
+            initialRaces: testRaces,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -93,8 +140,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: TrueLapHomeScreen(),
+        MaterialApp(
+          home: TrueLapHomeScreen(
+            initialEvent: testEvent,
+            initialRaces: testRaces,
+          ),
         ),
       );
       await tester.pumpAndSettle();

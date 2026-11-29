@@ -537,11 +537,17 @@ class RegisteredDeviceCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
+              runSpacing: 2,
               children: [
                 TextButton.icon(
                   key: Key('btn_details_${registration.deviceId}'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
                   icon: const Icon(Icons.info_outline, size: 15),
                   label: const Text('Details', style: TextStyle(fontSize: 11)),
                   onPressed: onViewDetails,
@@ -549,18 +555,30 @@ class RegisteredDeviceCard extends StatelessWidget {
                 if (isAdmin) ...[
                   TextButton.icon(
                     key: Key('btn_change_role_${registration.deviceId}'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ),
                     icon: const Icon(Icons.swap_horiz, size: 15),
                     label: const Text('Change Role', style: TextStyle(fontSize: 11)),
                     onPressed: onChangeRole,
                   ),
                   TextButton.icon(
                     key: Key('btn_disconnect_${registration.deviceId}'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ),
                     icon: const Icon(Icons.link_off, size: 15, color: TrueLapColors.amberWarning),
                     label: const Text('Disconnect', style: TextStyle(fontSize: 11, color: TrueLapColors.amberWarning)),
                     onPressed: onDisconnect,
                   ),
                   TextButton.icon(
                     key: Key('btn_remove_reg_${registration.deviceId}'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ),
                     icon: const Icon(Icons.delete_outline, size: 15, color: TrueLapColors.falseStartRed),
                     label: const Text('Remove', style: TextStyle(fontSize: 11, color: TrueLapColors.falseStartRed)),
                     onPressed: onRemove,

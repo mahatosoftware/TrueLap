@@ -3,6 +3,7 @@ import 'package:truelap/core/auth/tournament_rbac_models.dart';
 import 'package:truelap/core/models/tournament_models.dart';
 import 'package:truelap/core/services/tournament_race_control_service.dart';
 import 'package:truelap/core/services/tournament_rbac_service.dart';
+import 'package:truelap/core/sync/device_session_registry.dart';
 import 'package:truelap/features/devices/qr_scanner_dialog.dart';
 
 void main() {
@@ -98,6 +99,28 @@ void main() {
         newRole: TournamentRole.finishLineOperator,
       );
       expect(updated.role, TournamentRole.finishLineOperator);
+    });
+
+    test('DeviceSessionRegistry isolates enrolled devices per tournament', () async {
+      final registry = DeviceSessionRegistry.instance;
+      registry.setActiveTournament('TRN_A');
+      registry.clearAllDevices();
+      registry.setSessionPin('111111');
+      await registry.joinDeviceSession(
+        pin: '111111',
+        role: 'FINISH_CAMERA',
+        deviceId: 'dev_cam_a',
+      );
+      expect(registry.devices.length, 1);
+
+      // Switching to Tournament B must not leak Tournament A's registered devices
+      registry.setActiveTournament('TRN_B');
+      expect(registry.devices, isEmpty);
+
+      // Switching back to Tournament A restores Tournament A's devices
+      registry.setActiveTournament('TRN_A');
+      expect(registry.devices.length, 1);
+      expect(registry.devices.first.id, 'dev_cam_a');
     });
   });
 }

@@ -5,11 +5,13 @@ import 'package:truelap/core/theme/app_theme.dart';
 class LoginScreen extends StatefulWidget {
   final FirebaseAuthService authService;
   final VoidCallback onLoginSuccess;
+  final VoidCallback? onNewUserRegistered;
 
   const LoginScreen({
     super.key,
     required this.authService,
     required this.onLoginSuccess,
+    this.onNewUserRegistered,
   });
 
   @override
@@ -62,6 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
           displayName: _nameController.text.trim(),
           initialRole: _selectedRole,
         );
+        widget.onNewUserRegistered?.call();
       } else {
         await widget.authService.signInWithEmailAndPassword(email, password);
       }
@@ -85,6 +88,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final userCred = await widget.authService.signInWithGoogle();
       if (userCred != null) {
+        if (userCred.additionalUserInfo?.isNewUser == true) {
+          widget.onNewUserRegistered?.call();
+        }
         widget.onLoginSuccess();
       } else {
         if (mounted) {

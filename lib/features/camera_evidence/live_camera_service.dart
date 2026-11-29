@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:truelap/features/camera_evidence/video_overlay_burner.dart';
@@ -127,6 +127,7 @@ class LiveCameraService with ChangeNotifier {
   CameraController? _controller;
   bool _isInitialized = false;
   bool _isInitializing = false;
+  bool _isDisposed = false;
   String? _errorMessage;
   int _selectedCameraIndex = 0;
   bool _isTorchOn = false;
@@ -217,18 +218,19 @@ class LiveCameraService with ChangeNotifier {
   /// Initializes the device camera subsystem.
   /// Safely catches platform missing channel errors (e.g. running in unit tests or simulators).
   Future<bool> initialize({ResolutionPreset preset = ResolutionPreset.high}) async {
-    if (_isInitializing) return false;
+    if (_isInitializing || _isDisposed) return false;
     _isInitializing = true;
     _errorMessage = null;
-    notifyListeners();
+    if (!_isDisposed) notifyListeners();
 
     try {
       _availableCameras = await availableCameras();
+      if (_isDisposed) return false;
       if (_availableCameras.isEmpty) {
         _errorMessage = 'No physical camera detected on this device.';
         _isInitialized = false;
         _isInitializing = false;
-        notifyListeners();
+        if (!_isDisposed) notifyListeners();
         return false;
       }
 
@@ -246,6 +248,7 @@ class LiveCameraService with ChangeNotifier {
       _selectedCameraIndex = targetIndex;
 
       await _setupController(_availableCameras[_selectedCameraIndex], preset);
+      if (_isDisposed) return false;
       _isInitialized = true;
       _isInitializing = false;
       notifyListeners();
@@ -254,24 +257,55 @@ class LiveCameraService with ChangeNotifier {
       _errorMessage = 'Camera initialization failed: $e';
       _isInitialized = false;
       _isInitializing = false;
-      notifyListeners();
+      if (!_isDisposed) notifyListeners();
       return false;
     }
   }
 
   Future<void> _setupController(CameraDescription camera, ResolutionPreset preset) async {
     if (_controller != null) {
-      await _controller!.dispose();
+      final old = _controller;
       _controller = null;
+      _isInitialized = false;
+      try {
+        await old!.dispose();
+      } catch (_) {}
     }
 
-    final newController = CameraController(
-      camera,
+    // Try requested preset, falling back to medium/low if the sensor/device rejects high
+    final presetsToTry = <ResolutionPreset>[
       preset,
-      enableAudio: false,
-    );
+      if (preset != ResolutionPreset.medium) ResolutionPreset.medium,
+      if (preset != ResolutionPreset.low) ResolutionPreset.low,
+    ];
 
-    await newController.initialize();
+    CameraController? newController;
+    Object? lastError;
+    for (final p in presetsToTry) {
+      final candidate = CameraController(camera, p, enableAudio: false);
+      try {
+        await candidate.initialize();
+        newController = candidate;
+        break;
+      } catch (e) {
+        lastError = e;
+        try {
+          await candidate.dispose();
+        } catch (_) {}
+      }
+    }
+
+    if (newController == null) {
+      throw lastError ?? StateError('Unable to initialize CameraController');
+    }
+
+    // Guard against widget disposal while async initialize() was awaiting
+    if (_isDisposed) {
+      try {
+        await newController.dispose();
+      } catch (_) {}
+      return;
+    }
     try {
       await newController.prepareForVideoRecording();
     } catch (_) {
@@ -334,7 +368,9 @@ class LiveCameraService with ChangeNotifier {
 
   /// Switches to the next available camera sensor (e.g., Back -> Front -> External)
   Future<void> switchCamera({ResolutionPreset preset = ResolutionPreset.high}) async {
-    if (_availableCameras.length <= 1) return;
+    if (_isDisposed || _isInitializing || _isRecording || _availableCameras.length <= 1) {
+      return;
+    }
 
     _selectedCameraIndex = (_selectedCameraIndex + 1) % _availableCameras.length;
     _isInitializing = true;
@@ -816,8 +852,30 @@ class LiveCameraService with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Safely handles app lifecycle transitions so OS camera locks don't cause
+  /// `CameraAccessException` / `CAMERA_IN_USE` when returning from background.
+  Future<void> handleAppLifecycleChange(AppLifecycleState state) async {
+    if (_isDisposed) return;
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      if (!_isRecording && _controller != null) {
+        final old = _controller;
+        _controller = null;
+        _isInitialized = false;
+        if (!_isDisposed) notifyListeners();
+        try {
+          await old?.dispose();
+        } catch (_) {}
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (_controller == null && !_isInitializing && _availableCameras.isNotEmpty) {
+        await initialize();
+      }
+    }
+  }
+
   @override
   void dispose() {
+    _isDisposed = true;
     _autoStopTimer?.cancel();
     _controller?.dispose();
     _controller = null;

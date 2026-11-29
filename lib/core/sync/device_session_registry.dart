@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, File, Platform;
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:truelap/core/sync/clock_synchronizer.dart';
 import 'package:truelap/core/sync/hybrid_network_manager.dart';
 import 'package:uuid/uuid.dart';
@@ -90,7 +92,10 @@ class DeviceSessionRegistry with ChangeNotifier {
   factory DeviceSessionRegistry() => instance;
 
   String _sessionPin = '482910';
-  final List<ConnectedTrackDevice> _devices = [];
+  String _activeTournamentId = 'default';
+  final Map<String, List<ConnectedTrackDevice>> _devicesByTournament = {};
+  List<ConnectedTrackDevice> get _devices =>
+      _devicesByTournament.putIfAbsent(_activeTournamentId, () => []);
   Timer? _heartbeatTimer;
   String? _cachedLocalDeviceId;
   String? _cachedLocalModelName;
@@ -102,9 +107,35 @@ class DeviceSessionRegistry with ChangeNotifier {
     return (deviceId: _cachedLocalDeviceId!, modelName: _cachedLocalModelName!);
   }
 
-  /// Resolves and caches a stable, hardware-unique deviceId & modelName for this phone.
+  /// Persists a per-install unique suffix so two phones with the same OS build
+  /// (e.g. Android `Build.ID`) never collide on the same Firestore document ID.
+  Future<String> _resolvePersistentInstallId(String prefix) async {
+    try {
+      if (!kIsWeb) {
+        final dir = await getApplicationDocumentsDirectory()
+            .timeout(const Duration(milliseconds: 500));
+        final file = File(p.join(dir.path, 'truelap_device_id.txt'));
+        if (file.existsSync()) {
+          final stored = file.readAsStringSync().trim();
+          if (stored.isNotEmpty) return stored;
+        }
+        final generated = '${prefix}_${const Uuid().v4().substring(0, 8)}';
+        Directory(dir.path).createSync(recursive: true);
+        file.writeAsStringSync(generated);
+        return generated;
+      }
+    } catch (_) {}
+    return '${prefix}_${const Uuid().v4().substring(0, 8)}';
+  }
+
+  /// Resolves and caches a stable, unique deviceId & modelName for this phone.
   Future<({String deviceId, String modelName})> getLocalDeviceIdentity() async {
     if (_cachedLocalDeviceId != null && _cachedLocalModelName != null) {
+      return (deviceId: _cachedLocalDeviceId!, modelName: _cachedLocalModelName!);
+    }
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      _cachedLocalDeviceId = 'dev_test_device';
+      _cachedLocalModelName = 'Test Workstation';
       return (deviceId: _cachedLocalDeviceId!, modelName: _cachedLocalModelName!);
     }
     String id = 'dev_${const Uuid().v4().substring(0, 8)}';
@@ -113,27 +144,35 @@ class DeviceSessionRegistry with ChangeNotifier {
       final info = DeviceInfoPlugin();
       if (!kIsWeb) {
         if (Platform.isAndroid) {
-          final android = await info.androidInfo;
+          final android = await info.androidInfo.timeout(const Duration(milliseconds: 300));
           model = '${android.brand.toUpperCase()} ${android.model}';
-          if (android.id.isNotEmpty) id = 'android_${android.id}';
+          final safeModel = android.model
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+              .replaceAll(RegExp(r'^_+|_+$'), '');
+          id = await _resolvePersistentInstallId(
+            safeModel.isNotEmpty ? 'android_$safeModel' : 'android',
+          ).timeout(const Duration(milliseconds: 300));
         } else if (Platform.isIOS) {
-          final ios = await info.iosInfo;
+          final ios = await info.iosInfo.timeout(const Duration(milliseconds: 300));
           model = ios.name;
           if (ios.identifierForVendor != null && ios.identifierForVendor!.isNotEmpty) {
             id = 'ios_${ios.identifierForVendor}';
+          } else {
+            id = await _resolvePersistentInstallId('ios').timeout(const Duration(milliseconds: 300));
           }
         } else if (Platform.isMacOS) {
-          final mac = await info.macOsInfo;
+          final mac = await info.macOsInfo.timeout(const Duration(milliseconds: 300));
           model = mac.computerName;
           if (mac.systemGUID != null && mac.systemGUID!.isNotEmpty) {
             id = 'macos_${mac.systemGUID}';
           }
         } else if (Platform.isWindows) {
-          final win = await info.windowsInfo;
+          final win = await info.windowsInfo.timeout(const Duration(milliseconds: 300));
           model = win.computerName;
           if (win.deviceId.isNotEmpty) id = 'win_${win.deviceId}';
         } else if (Platform.isLinux) {
-          final lin = await info.linuxInfo;
+          final lin = await info.linuxInfo.timeout(const Duration(milliseconds: 300));
           model = lin.name;
           if (lin.machineId != null && lin.machineId!.isNotEmpty) {
             id = 'linux_${lin.machineId}';
@@ -141,6 +180,7 @@ class DeviceSessionRegistry with ChangeNotifier {
         }
       } else {
         model = 'Web Browser Console';
+        id = await _resolvePersistentInstallId('web').timeout(const Duration(milliseconds: 300));
       }
     } catch (_) {
       // Headless / unit test fallback
@@ -151,8 +191,16 @@ class DeviceSessionRegistry with ChangeNotifier {
   }
 
   String get sessionPin => _sessionPin;
+  String get activeTournamentId => _activeTournamentId;
   List<ConnectedTrackDevice> get devices => List.unmodifiable(_devices);
   bool get allDevicesReady => _devices.isNotEmpty && _devices.every((d) => d.isSyncLocked);
+
+  void setActiveTournament(String tournamentId) {
+    if (tournamentId.isNotEmpty && tournamentId != _activeTournamentId) {
+      _activeTournamentId = tournamentId;
+      notifyListeners();
+    }
+  }
 
   void setSessionPin(String pin) {
     if (pin.isNotEmpty && pin != _sessionPin) {

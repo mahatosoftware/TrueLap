@@ -460,6 +460,9 @@ void main() {
       await tester.pump();
 
       expect(find.text('Waiting for Finish Line Volunteer to open Photo-Finish page...'), findsOneWidget);
+      expect(find.text('WAITING FOR CAMERA'), findsOneWidget);
+      // Marks button is disabled while camera is not ready
+      expect(tester.widget<ElevatedButton>(find.byKey(const Key('btn_marks'))).onPressed, isNull);
 
       presenceCtrl.add([
         {
@@ -475,6 +478,245 @@ void main() {
       await tester.pump();
 
       expect(find.text('Finish Camera Open: Coach Ravi (ARMED)'), findsOneWidget);
+      expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+      // Marks button becomes enabled once camera is ready
+      expect(tester.widget<ElevatedButton>(find.byKey(const Key('btn_marks'))).onPressed, isNotNull);
+    });
+
+    testWidgets('Unregistered device does NOT show ready in StarterScreen and does NOT auto-record on T0', (tester) async {
+      final presenceCtrl = StreamController<List<Map<String, dynamic>>>();
+      addTearDown(presenceCtrl.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StarterScreen(
+            race: const Race(
+              id: 'r1',
+              eventId: 'e1',
+              sportType: 'ATHLETICS',
+              category: 'Open',
+              discipline: '100m Sprint',
+              distanceMeters: 100,
+            ),
+            heat: const Heat(id: 'h1', raceId: 'r1', heatNumber: 1, lanes: []),
+            finishCameraPresenceStream: presenceCtrl.stream,
+            initialRegisteredDeviceIds: const {'dev_registered_1'},
+            onStartTriggered: () {},
+            onFalseStartAborted: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Unregistered device presence should NOT unlock StarterScreen
+      presenceCtrl.add([
+        {
+          'deviceId': 'dev_unregistered_99',
+          'operatorName': 'New Unregistered User',
+          'isOpen': true,
+          'isArmed': true,
+          'isRecording': false,
+          'updatedAt': DateTime.now().toIso8601String(),
+        },
+      ]);
+      await tester.pump();
+      expect(find.text('WAITING FOR CAMERA'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(find.byKey(const Key('btn_marks'))).onPressed, isNull);
+
+      // Registered device presence unlocks StarterScreen
+      presenceCtrl.add([
+        {
+          'deviceId': 'dev_registered_1',
+          'operatorName': 'Registered Cam',
+          'isOpen': true,
+          'isArmed': true,
+          'isRecording': false,
+          'updatedAt': DateTime.now().toIso8601String(),
+        },
+      ]);
+      await tester.pump();
+      expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(find.byKey(const Key('btn_marks'))).onPressed, isNotNull);
+
+      // Verify unregistered FinishLineWorkspaceScreen ignores remote T0 signal
+      final obsController = StreamController<List<TimingObservation>>();
+      addTearDown(obsController.close);
+      final liveCam = LiveCameraService();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FinishLineWorkspaceScreen(
+            event: Event(
+              id: 'e1',
+              orgId: 'org_1',
+              name: 'Meet',
+              venue: 'Track',
+              startDate: DateTime(2026, 11, 29),
+              endDate: DateTime(2026, 11, 30),
+            ),
+            race: const Race(
+              id: 'r1',
+              eventId: 'e1',
+              sportType: 'ATHLETICS',
+              category: 'Open',
+              discipline: '100m',
+              distanceMeters: 100,
+            ),
+            heat: const Heat(id: 'h1', raceId: 'r1', heatNumber: 1, lanes: []),
+            cameraSyncEngine: MultiCameraSyncEngine(),
+            liveCameraService: liveCam,
+            isDeviceRegistered: false,
+            observationStream: obsController.stream,
+            onAdjudicationSubmitted: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(liveCam.isAutoArmed, isFalse);
+
+      obsController.add([]);
+      await tester.pump();
+      obsController.add([
+        TimingObservation(
+          id: 't0_unreg',
+          raceId: 'r1',
+          heatId: 'h1',
+          laneNumber: 0,
+          bibNumber: 'GUN_T0',
+          source: TimingSourceType.certifiedHardware,
+          elapsedMillis: 0,
+          uncertaintyMillis: 0.1,
+          recordedAt: DateTime.now(),
+        ),
+      ]);
+      await tester.pump();
+      expect(liveCam.isRecording, isFalse);
+    });
+
+    testWidgets('StarterScreen detects remote registered Finish Camera via firestoreDeviceSessionsStream', (tester) async {
+      final presenceCtrl = StreamController<List<Map<String, dynamic>>>();
+      final sessionsCtrl = StreamController<List<DeviceSession>>();
+      addTearDown(presenceCtrl.close);
+      addTearDown(sessionsCtrl.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StarterScreen(
+            race: const Race(
+              id: 'r1',
+              eventId: 'e1',
+              sportType: 'ATHLETICS',
+              category: 'Open',
+              discipline: '100m Sprint',
+              distanceMeters: 100,
+            ),
+            heat: const Heat(id: 'h1', raceId: 'r1', heatNumber: 1, lanes: []),
+            finishCameraPresenceStream: presenceCtrl.stream,
+            firestoreDeviceSessionsStream: sessionsCtrl.stream,
+            onStartTriggered: () {},
+            onFalseStartAborted: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Presence arrives from remote device before session stream confirms registration
+      presenceCtrl.add([
+        {
+          'deviceId': 'remote_cam_phone',
+          'operatorName': 'Remote Cam Op',
+          'isOpen': true,
+          'isArmed': true,
+          'isRecording': false,
+          'updatedAt': DateTime.now().toIso8601String(),
+        },
+      ]);
+      await tester.pump();
+      expect(find.text('WAITING FOR CAMERA'), findsOneWidget);
+
+      // Remote device session arrives via Firestore -> StarterScreen immediately unlocks!
+      sessionsCtrl.add([
+        DeviceSession(
+          deviceId: 'remote_cam_phone',
+          modelName: 'Pixel 8',
+          role: DeviceRole.finishCamera,
+          batteryLevel: 92,
+          isReady: true,
+          lastHeartbeat: DateTime.now(),
+        ),
+      ]);
+      await tester.pump();
+      expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(find.byKey(const Key('btn_marks'))).onPressed, isNotNull);
+    });
+
+    testWidgets('StarterScreen displays multiple distinct registered Finish Cameras vertically', (tester) async {
+      final presenceCtrl = StreamController<List<Map<String, dynamic>>>();
+      final sessionsCtrl = StreamController<List<DeviceSession>>();
+      addTearDown(presenceCtrl.close);
+      addTearDown(sessionsCtrl.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StarterScreen(
+            race: const Race(
+              id: 'r1',
+              eventId: 'e1',
+              sportType: 'ATHLETICS',
+              category: 'Open',
+              discipline: '100m Sprint',
+              distanceMeters: 100,
+            ),
+            heat: const Heat(id: 'h1', raceId: 'r1', heatNumber: 1, lanes: []),
+            finishCameraPresenceStream: presenceCtrl.stream,
+            firestoreDeviceSessionsStream: sessionsCtrl.stream,
+            onStartTriggered: () {},
+            onFalseStartAborted: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      sessionsCtrl.add([
+        DeviceSession(
+          deviceId: 'android_pixel8_1111aaaa',
+          modelName: 'Pixel 8',
+          role: DeviceRole.finishCamera,
+          batteryLevel: 95,
+          isReady: true,
+          lastHeartbeat: DateTime.now(),
+        ),
+        DeviceSession(
+          deviceId: 'android_pixel8_2222bbbb',
+          modelName: 'Pixel 8',
+          role: DeviceRole.finishCamera,
+          batteryLevel: 90,
+          isReady: true,
+          lastHeartbeat: DateTime.now(),
+        ),
+      ]);
+      presenceCtrl.add([
+        {
+          'deviceId': 'android_pixel8_1111aaaa',
+          'operatorName': 'Cam A (Finish)',
+          'isOpen': true,
+          'isArmed': true,
+          'isRecording': false,
+          'updatedAt': DateTime.now().toIso8601String(),
+        },
+        {
+          'deviceId': 'android_pixel8_2222bbbb',
+          'operatorName': 'Cam B (Backup)',
+          'isOpen': true,
+          'isArmed': true,
+          'isRecording': false,
+          'updatedAt': DateTime.now().toIso8601String(),
+        },
+      ]);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Finish Camera Open: Cam A (Finish) (ARMED)'), findsOneWidget);
+      expect(find.text('Finish Camera Open: Cam B (Backup) (ARMED)'), findsOneWidget);
     });
   });
 }

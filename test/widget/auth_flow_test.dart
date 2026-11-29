@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/app/truelap_app.dart';
+import 'package:truelap/core/models/domain_models.dart';
 
 void main() {
   testWidgets('TrueLap unauthenticated user is gated to LoginScreen and can authenticate', (tester) async {
@@ -9,8 +10,20 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    // 1. Launch app unauthenticated
-    await tester.pumpWidget(const TrueLapApp());
+    // 1. Launch app unauthenticated with event fixture
+    await tester.pumpWidget(
+      TrueLapApp(
+        initialEvent: Event(
+          id: 'evt_competition_2026',
+          orgId: 'org_primary',
+          name: 'Athletics Championship 2026',
+          venue: 'Main Synthetic Track & Field',
+          startDate: DateTime(2026, 1, 1),
+          endDate: DateTime(2026, 1, 3),
+          sessionPin: '482910',
+        ),
+      ),
+    );
 
     // Verify LoginScreen is displayed
     expect(find.text('TrueLap'), findsOneWidget);
@@ -66,5 +79,28 @@ void main() {
     // Verify user is taken back to LoginScreen
     expect(find.byKey(const Key('input_email')), findsOneWidget);
     expect(find.byKey(const Key('btn_sign_in_submit')), findsOneWidget);
+  });
+
+  testWidgets('New user onboarding shows Join or Create Tournament lobby before entering workspace', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TrueLapHomeScreen(requireTournamentOnboarding: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('screen_tournament_onboarding_lobby')), findsOneWidget);
+    expect(find.byKey(const Key('btn_onboarding_scan_join')), findsOneWidget);
+    expect(find.byKey(const Key('btn_onboarding_create_tournament')), findsOneWidget);
+
+    // Can still explore demo workspace when chosen explicitly
+    await tester.tap(find.byKey(const Key('btn_onboarding_skip_demo')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('btn_open_drawer')), findsOneWidget);
   });
 }

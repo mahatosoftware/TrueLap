@@ -157,7 +157,7 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
     );
   }
 
-  void _submitJoin() {
+  Future<void> _submitJoin() async {
     final pin = _pinController.text.trim();
     if (pin.isEmpty) return;
 
@@ -182,10 +182,10 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
       return;
     }
 
-    final identity = DeviceSessionRegistry.instance.cachedIdentity;
+    final identity = await DeviceSessionRegistry.instance.getLocalDeviceIdentity();
 
     // Register into shared DeviceSessionRegistry for real-time mesh synchronization
-    DeviceSessionRegistry.instance.joinDeviceSession(
+    await DeviceSessionRegistry.instance.joinDeviceSession(
       pin: pin,
       role: _selectedRole,
       deviceId: identity.deviceId,
@@ -193,6 +193,7 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
       operatorName: _operatorController.text.trim(),
     );
 
+    if (!mounted) return;
     Navigator.of(context).pop();
     widget.onSessionJoined?.call(pin, _selectedRole);
   }

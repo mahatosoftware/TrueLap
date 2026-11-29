@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:truelap/core/models/device_registration_models.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/starter/starter_sound_engine.dart';
@@ -11,6 +12,9 @@ class StarterScreen extends StatefulWidget {
   final VoidCallback onFalseStartAborted;
   final StarterSoundEngine? soundEngine;
   final Stream<List<Map<String, dynamic>>>? finishCameraPresenceStream;
+  final Stream<List<DeviceRegistration>>? registeredDevicesStream;
+  final Stream<List<DeviceSession>>? firestoreDeviceSessionsStream;
+  final Set<String>? initialRegisteredDeviceIds;
 
   const StarterScreen({
     super.key,
@@ -20,6 +24,9 @@ class StarterScreen extends StatefulWidget {
     required this.onFalseStartAborted,
     this.soundEngine,
     this.finishCameraPresenceStream,
+    this.registeredDevicesStream,
+    this.firestoreDeviceSessionsStream,
+    this.initialRegisteredDeviceIds,
   });
 
   @override
@@ -32,23 +39,86 @@ class _StarterScreenState extends State<StarterScreen> {
   late final StarterSoundEngine _soundEngine;
   bool _isAudioArmed = true;
   StreamSubscription<List<Map<String, dynamic>>>? _presenceSub;
+  StreamSubscription<List<DeviceRegistration>>? _regSub;
+  StreamSubscription<List<DeviceSession>>? _sessionSub;
+  List<Map<String, dynamic>> _latestPresence = [];
   List<Map<String, dynamic>> _activeCameras = [];
+  late Set<String> _registeredDeviceIds;
+  Set<String> _firestoreRegisteredDeviceIds = {};
+
+  bool get _hasRegistrationFilter =>
+      widget.registeredDevicesStream != null ||
+      widget.firestoreDeviceSessionsStream != null ||
+      widget.initialRegisteredDeviceIds != null;
+
+  bool get _isCameraReady =>
+      widget.finishCameraPresenceStream == null || _activeCameras.isNotEmpty;
+
+  void _recomputeActiveCameras() {
+    final now = DateTime.now();
+    _activeCameras = _latestPresence.where((item) {
+      if (item['isOpen'] != true) return false;
+      if (_hasRegistrationFilter) {
+        final devId = item['deviceId'] as String?;
+        final isKnownRegistered = devId != null &&
+            (_registeredDeviceIds.contains(devId) ||
+                _firestoreRegisteredDeviceIds.contains(devId));
+        if (!isKnownRegistered) {
+          return false;
+        }
+      }
+      final updated = DateTime.tryParse(item['updatedAt'] as String? ?? '');
+      if (updated == null) return true;
+      return now.difference(updated).abs().inSeconds <= 120;
+    }).toList();
+  }
+
+  final Map<String, String> _registeredCameraLabels = {};
 
   @override
   void initState() {
     super.initState();
     _soundEngine = widget.soundEngine ?? StarterSoundEngine();
+    _registeredDeviceIds = Set<String>.from(widget.initialRegisteredDeviceIds ?? const {});
+    if (widget.registeredDevicesStream != null) {
+      _regSub = widget.registeredDevicesStream!.listen((regs) {
+        _registeredDeviceIds = regs
+            .where((r) => r.status == DeviceRegistrationStatus.active)
+            .map((r) => r.deviceId)
+            .toSet();
+        for (final r in regs) {
+          if (r.status == DeviceRegistrationStatus.active &&
+              (r.role == TrackDeviceRole.finishLineCamera || r.role == TrackDeviceRole.chiefJudgeTablet)) {
+            _registeredCameraLabels[r.deviceId] =
+                (r.operatorName?.isNotEmpty == true ? r.operatorName! : r.deviceName);
+          }
+        }
+        _recomputeActiveCameras();
+        if (mounted) setState(() {});
+      });
+    }
+    if (widget.firestoreDeviceSessionsStream != null) {
+      _sessionSub = widget.firestoreDeviceSessionsStream!.listen((sessions) {
+        _firestoreRegisteredDeviceIds = sessions
+            .where((s) => s.isReady)
+            .map((s) => s.deviceId)
+            .toSet();
+        for (final s in sessions) {
+          if (s.isReady && s.role == DeviceRole.finishCamera) {
+            _registeredCameraLabels[s.deviceId] =
+                (s.operatorName?.isNotEmpty == true ? s.operatorName! : s.modelName);
+          }
+        }
+        _recomputeActiveCameras();
+        if (mounted) setState(() {});
+      });
+    }
     if (widget.finishCameraPresenceStream != null) {
       _presenceSub = widget.finishCameraPresenceStream!.listen((list) {
-        final now = DateTime.now();
-        final openCams = list.where((item) {
-          if (item['isOpen'] != true) return false;
-          final updated = DateTime.tryParse(item['updatedAt'] as String? ?? '');
-          if (updated == null) return true;
-          return now.difference(updated).inSeconds <= 35;
-        }).toList();
+        _latestPresence = list;
+        _recomputeActiveCameras();
         if (mounted) {
-          setState(() => _activeCameras = openCams);
+          setState(() {});
         }
       });
     }
@@ -88,6 +158,8 @@ class _StarterScreenState extends State<StarterScreen> {
   @override
   void dispose() {
     _presenceSub?.cancel();
+    _regSub?.cancel();
+    _sessionSub?.cancel();
     _countdownTimer?.cancel();
     if (widget.soundEngine == null) {
       _soundEngine.dispose();
@@ -200,25 +272,68 @@ class _StarterScreenState extends State<StarterScreen> {
                     ? TrueLapColors.emeraldVerified.withValues(alpha: 0.16)
                     : TrueLapColors.amberWarning.withValues(alpha: 0.14),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      _activeCameras.isNotEmpty ? Icons.videocam : Icons.videocam_off,
-                      color: _activeCameras.isNotEmpty ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
-                      size: 16,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        _activeCameras.isNotEmpty ? Icons.videocam : Icons.videocam_off,
+                        color: _activeCameras.isNotEmpty ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
+                        size: 16,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        _activeCameras.isNotEmpty
-                            ? 'Finish Camera Open: ${_activeCameras.map((c) => '${c['operatorName'] ?? 'Volunteer'}${c['isRecording'] == true ? ' (REC)' : (c['isArmed'] == true ? ' (ARMED)' : '')}').join(', ')}'
-                            : 'Waiting for Finish Line Volunteer to open Photo-Finish page...',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: _activeCameras.isNotEmpty ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: (_activeCameras.isNotEmpty || _registeredCameraLabels.isNotEmpty)
+                          ? ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 96),
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final c in _activeCameras)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 2),
+                                        child: Text(
+                                          'Finish Camera Open: ${c['operatorName'] ?? 'Volunteer'}${c['isRecording'] == true ? ' (REC)' : (c['isArmed'] == true ? ' (ARMED)' : '')}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: TrueLapColors.emeraldVerified,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    for (final entry in _registeredCameraLabels.entries)
+                                      if (!_activeCameras.any((c) => c['deviceId'] == entry.key))
+                                        Padding(
+                                          padding: const EdgeInsets.only(bottom: 2),
+                                          child: Text(
+                                            'Registered Camera (Waiting): ${entry.value}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: TrueLapColors.amberWarning,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : const Text(
+                              'Waiting for Finish Line Volunteer to open Photo-Finish page...',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: TrueLapColors.amberWarning,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                     ),
                   ],
                 ),
@@ -347,22 +462,26 @@ class _StarterScreenState extends State<StarterScreen> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          _countdownPhase == 0
-                              ? 'ALL SYSTEMS READY'
-                              : _countdownPhase == 1
-                                  ? 'ON YOUR MARKS'
-                                  : _countdownPhase == 2
-                                      ? 'SET'
-                                      : 'RACE IN PROGRESS',
+                          !_isCameraReady
+                              ? 'WAITING FOR CAMERA'
+                              : _countdownPhase == 0
+                                  ? 'ALL SYSTEMS READY'
+                                  : _countdownPhase == 1
+                                      ? 'ON YOUR MARKS'
+                                      : _countdownPhase == 2
+                                          ? 'SET'
+                                          : 'RACE IN PROGRESS',
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 1.5,
-                            color: _countdownPhase == 2
+                            color: !_isCameraReady
                                 ? TrueLapColors.amberWarning
-                                : _countdownPhase == 3
-                                    ? TrueLapColors.emeraldVerified
-                                    : Colors.white,
+                                : _countdownPhase == 2
+                                    ? TrueLapColors.amberWarning
+                                    : _countdownPhase == 3
+                                        ? TrueLapColors.emeraldVerified
+                                        : Colors.white,
                           ),
                         ),
                       ),
@@ -376,7 +495,7 @@ class _StarterScreenState extends State<StarterScreen> {
                         backgroundColor: _countdownPhase >= 1 ? TrueLapColors.electricBlue : const Color(0xFF334155),
                         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                       ),
-                      onPressed: _onMarksPressed,
+                      onPressed: _isCameraReady ? _onMarksPressed : null,
                       child: const FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text('1. ON YOUR MARKS', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
@@ -391,7 +510,7 @@ class _StarterScreenState extends State<StarterScreen> {
                         backgroundColor: _countdownPhase >= 2 ? TrueLapColors.amberWarning : const Color(0xFF334155),
                         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                       ),
-                      onPressed: _countdownPhase >= 1 ? _onSetPressed : null,
+                      onPressed: (_isCameraReady && _countdownPhase >= 1) ? _onSetPressed : null,
                       child: const FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text('2. SET (ARM STROBE)', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
@@ -404,10 +523,10 @@ class _StarterScreenState extends State<StarterScreen> {
                       child: ElevatedButton(
                         key: const Key('btn_start'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _countdownPhase >= 2 ? TrueLapColors.emeraldVerified : const Color(0xFF1E293B),
+                          backgroundColor: (_isCameraReady && _countdownPhase >= 2) ? TrueLapColors.emeraldVerified : const Color(0xFF1E293B),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
-                        onPressed: _countdownPhase >= 2 ? _onStartPressed : null,
+                        onPressed: (_isCameraReady && _countdownPhase >= 2) ? _onStartPressed : null,
                         child: const FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Column(
