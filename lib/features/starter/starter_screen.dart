@@ -97,15 +97,22 @@ class _StarterScreenState extends State<StarterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isNarrow = screenWidth < 520;
+
     return Scaffold(
       backgroundColor: Colors.black, // Extreme outdoor contrast
       appBar: AppBar(
         backgroundColor: const Color(0xFF0F172A),
-        title: Text('${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber}'),
+        title: Text(
+          '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           Container(
-            margin: const EdgeInsets.only(right: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            margin: const EdgeInsets.only(right: 6),
+            padding: EdgeInsets.symmetric(horizontal: isNarrow ? 7 : 10, vertical: 4),
             decoration: BoxDecoration(
               color: TrueLapColors.cyanAccent.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(20),
@@ -117,11 +124,13 @@ class _StarterScreenState extends State<StarterScreen> {
                 Icon(
                   _isAudioArmed ? Icons.bluetooth_audio : Icons.volume_off,
                   color: _isAudioArmed ? TrueLapColors.cyanAccent : Colors.white60,
-                  size: 16,
+                  size: 14,
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Text(
-                  _isAudioArmed ? 'Speaker Output: ON' : 'Audio: MUTED',
+                  isNarrow
+                      ? (_isAudioArmed ? 'ON' : 'OFF')
+                      : (_isAudioArmed ? 'Speaker Output: ON' : 'Audio: MUTED'),
                   style: TextStyle(
                     color: _isAudioArmed ? TrueLapColors.cyanAccent : Colors.white60,
                     fontWeight: FontWeight.bold,
@@ -132,18 +141,22 @@ class _StarterScreenState extends State<StarterScreen> {
             ),
           ),
           Container(
-            margin: const EdgeInsets.only(right: 14),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            margin: const EdgeInsets.only(right: 10),
+            padding: EdgeInsets.symmetric(horizontal: isNarrow ? 7 : 10, vertical: 4),
             decoration: BoxDecoration(
               color: TrueLapColors.emeraldVerified.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: TrueLapColors.emeraldVerified),
             ),
-            child: const Row(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.check_circle, color: TrueLapColors.emeraldVerified, size: 16),
-                SizedBox(width: 6),
-                Text('Sync: ±0.8ms', style: TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 12)),
+                const Icon(Icons.check_circle, color: TrueLapColors.emeraldVerified, size: 14),
+                const SizedBox(width: 4),
+                Text(
+                  isNarrow ? '±0.8ms' : 'Sync: ±0.8ms',
+                  style: const TextStyle(color: TrueLapColors.emeraldVerified, fontWeight: FontWeight.bold, fontSize: 11),
+                ),
               ],
             ),
           )
@@ -262,57 +275,61 @@ class _StarterScreenState extends State<StarterScreen> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      const Text(
-                        'Starter Mode:',
-                        style: TextStyle(fontSize: 11, color: TrueLapColors.textMuted, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () {
-                          setState(() => _soundEngine.setAudioMode(StarterAudioMode.spokenVoice));
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: _soundEngine.audioMode == StarterAudioMode.spokenVoice
-                                ? TrueLapColors.electricBlue
-                                : const Color(0xFF1E293B),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Starter Mode:',
+                          style: TextStyle(fontSize: 11, color: TrueLapColors.textMuted, fontWeight: FontWeight.bold),
+                        ),
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => _soundEngine.setAudioMode(StarterAudioMode.spokenVoice));
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
                               color: _soundEngine.audioMode == StarterAudioMode.spokenVoice
-                                  ? TrueLapColors.cyanAccent
-                                  : const Color(0xFF334155),
-                              width: 0.8,
+                                  ? TrueLapColors.electricBlue
+                                  : const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _soundEngine.audioMode == StarterAudioMode.spokenVoice
+                                    ? TrueLapColors.cyanAccent
+                                    : const Color(0xFF334155),
+                                width: 0.8,
+                              ),
                             ),
+                            child: const Text('Spoken Voice ("On your marks", "Set")', style: TextStyle(fontSize: 10, color: Colors.white)),
                           ),
-                          child: const Text('Spoken Voice ("On your marks", "Set")', style: TextStyle(fontSize: 10, color: Colors.white)),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: () {
-                          setState(() => _soundEngine.setAudioMode(StarterAudioMode.electronicTonesOnly));
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: _soundEngine.audioMode == StarterAudioMode.electronicTonesOnly
-                                ? TrueLapColors.electricBlue
-                                : const Color(0xFF1E293B),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => _soundEngine.setAudioMode(StarterAudioMode.electronicTonesOnly));
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
                               color: _soundEngine.audioMode == StarterAudioMode.electronicTonesOnly
-                                  ? TrueLapColors.cyanAccent
-                                  : const Color(0xFF334155),
-                              width: 0.8,
+                                  ? TrueLapColors.electricBlue
+                                  : const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _soundEngine.audioMode == StarterAudioMode.electronicTonesOnly
+                                    ? TrueLapColors.cyanAccent
+                                    : const Color(0xFF334155),
+                                width: 0.8,
+                              ),
                             ),
+                            child: const Text('Electronic Tones', style: TextStyle(fontSize: 10, color: Colors.white)),
                           ),
-                          child: const Text('Electronic Tones', style: TextStyle(fontSize: 10, color: Colors.white)),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -327,51 +344,60 @@ class _StarterScreenState extends State<StarterScreen> {
                   children: [
                     // Status Beacon
                     Center(
-                      child: Text(
-                        _countdownPhase == 0
-                            ? 'ALL SYSTEMS READY'
-                            : _countdownPhase == 1
-                                ? 'ON YOUR MARKS'
-                                : _countdownPhase == 2
-                                    ? 'SET'
-                                    : 'RACE IN PROGRESS',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.5,
-                          color: _countdownPhase == 2
-                              ? TrueLapColors.amberWarning
-                              : _countdownPhase == 3
-                                  ? TrueLapColors.emeraldVerified
-                                  : Colors.white,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          _countdownPhase == 0
+                              ? 'ALL SYSTEMS READY'
+                              : _countdownPhase == 1
+                                  ? 'ON YOUR MARKS'
+                                  : _countdownPhase == 2
+                                      ? 'SET'
+                                      : 'RACE IN PROGRESS',
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.5,
+                            color: _countdownPhase == 2
+                                ? TrueLapColors.amberWarning
+                                : _countdownPhase == 3
+                                    ? TrueLapColors.emeraldVerified
+                                    : Colors.white,
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 20),
 
                     // Stage 1: On Your Marks
                     ElevatedButton(
                       key: const Key('btn_marks'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _countdownPhase >= 1 ? TrueLapColors.electricBlue : const Color(0xFF334155),
-                        padding: const EdgeInsets.symmetric(vertical: 22),
+                        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                       ),
                       onPressed: _onMarksPressed,
-                      child: const Text('1. ON YOUR MARKS', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('1. ON YOUR MARKS', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Stage 2: Set
                     ElevatedButton(
                       key: const Key('btn_set'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _countdownPhase >= 2 ? TrueLapColors.amberWarning : const Color(0xFF334155),
-                        padding: const EdgeInsets.symmetric(vertical: 22),
+                        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                       ),
                       onPressed: _countdownPhase >= 1 ? _onSetPressed : null,
-                      child: const Text('2. SET (ARM STROBE)', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('2. SET (ARM STROBE)', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Stage 3: Start Gun Trigger
                     Expanded(
@@ -405,11 +431,14 @@ class _StarterScreenState extends State<StarterScreen> {
                       key: const Key('btn_false_start'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: TrueLapColors.falseStartRed,
-                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
                       ),
                       onPressed: _onRecallPressed,
                       icon: const Icon(Icons.warning, color: Colors.white),
-                      label: const Text('FALSE START / RECALL', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('FALSE START / RECALL', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      ),
                     ),
                   ],
                 ),

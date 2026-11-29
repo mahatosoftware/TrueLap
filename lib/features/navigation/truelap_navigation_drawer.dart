@@ -8,6 +8,7 @@ enum TrueLapNavDestination {
   tournamentDashboard,
   membersPermissions,
   switchTournament,
+  closeTournament,
   categoriesEvents,
   participants,
   raceSchedule,
@@ -173,6 +174,21 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                         icon: const Icon(Icons.swap_horiz, size: 16),
                         label: const Text('Switch', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       ),
+                      if (_has(TournamentPermissions.archiveTournament)) ...[
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message: 'Close / Archive Tournament',
+                          child: InkWell(
+                            key: const Key('btn_drawer_close_tournament'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => onSelect(TrueLapNavDestination.closeTournament),
+                            child: const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(Icons.archive_outlined, size: 16, color: Colors.amber),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],

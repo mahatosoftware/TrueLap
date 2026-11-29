@@ -458,4 +458,64 @@ void main() {
 
     expect(find.textContaining('MODE: AUTO'), findsOneWidget);
   });
+
+  testWidgets('FinishLineWorkspaceScreen automatically ranks 1st, 2nd, 3rd with crossing seconds', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_rank',
+      orgId: 'org_1',
+      name: 'Ranking Test Meet',
+      venue: 'Main Track',
+      startDate: DateTime(2026, 11, 29),
+      endDate: DateTime(2026, 11, 30),
+    );
+    const race = Race(
+      id: 'race_rank',
+      eventId: 'evt_rank',
+      sportType: 'ATHLETICS',
+      category: 'Open',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_rank',
+      heatNumber: 1,
+      lanes: [
+        Lane(laneNumber: 1, participantId: 'p1', participantName: 'Runner One', bibNumber: '101', teamName: 'A'),
+        Lane(laneNumber: 2, participantId: 'p2', participantName: 'Runner Two', bibNumber: '102', teamName: 'B'),
+        Lane(laneNumber: 3, participantId: 'p3', participantName: 'Runner Three', bibNumber: '103', teamName: 'C'),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          cameraSyncEngine: MultiCameraSyncEngine(),
+          autoAdjudicateOnOpen: true,
+          onAdjudicationSubmitted: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Podium banner should show 1st, 2nd, and 3rd with crossing seconds
+    expect(find.byKey(const Key('provisional_winner_banner')), findsOneWidget);
+    expect(find.textContaining('1st:'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('2nd:'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('3rd:'), findsAtLeastNWidgets(1));
+
+    // Toggle Order: Rank -> Order: Lane
+    expect(find.text('Order: Rank'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_toggle_sort_by_rank')));
+    await tester.pumpAndSettle();
+    expect(find.text('Order: Lane'), findsOneWidget);
+  });
 }

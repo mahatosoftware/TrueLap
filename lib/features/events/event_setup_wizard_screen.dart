@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/models/tournament_models.dart';
 import 'package:truelap/core/services/firestore_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/fixtures/heat_generator.dart';
@@ -26,7 +27,7 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
   // Step 1: Event Details
   final _nameCtrl = TextEditingController(text: 'Inter-School Athletics Championship');
   final _venueCtrl = TextEditingController(text: 'National Stadium Track A');
-  final _pinCtrl = TextEditingController(text: '482910');
+  final _pinCtrl = TextEditingController(text: Tournament.generateSessionPin());
   String _eventType = 'Athletics Meet';
   int _laneCount = 8;
   final DateTime _startDate = DateTime.now();

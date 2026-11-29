@@ -25,9 +25,10 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
   int _step = 0;
 
   // Step 1: Tournament Details
+  final String _tournamentId = Tournament.generateTournamentId();
   final _nameCtrl = TextEditingController(text: 'Annual Athletics Championship 2026');
   final _venueCtrl = TextEditingController(text: 'Main Synthetic Track');
-  final _pinCtrl = TextEditingController(text: '482910');
+  final _pinCtrl = TextEditingController(text: Tournament.generateSessionPin());
 
   // Step 2: Track & Lane Count
   int _laneCount = 8;
@@ -145,7 +146,7 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
   }
 
   Tournament _buildTournament() {
-    final trnId = 'trn_${DateTime.now().millisecondsSinceEpoch}';
+    final trnId = _tournamentId;
     final cats = <EventCategory>[];
     final catIdMap = <String, String>{};
     for (int i = 0; i < _categories.length; i++) {
@@ -216,7 +217,9 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
       laneCount: _laneCount,
       startDate: DateTime.now(),
       endDate: DateTime.now().add(const Duration(days: 2)),
-      sessionPin: _pinCtrl.text.trim().isEmpty ? '482910' : _pinCtrl.text.trim(),
+      sessionPin: _pinCtrl.text.trim().isEmpty
+          ? Tournament.generateSessionPin()
+          : _pinCtrl.text.trim(),
       categories: cats,
       events: events,
       participants: _participants.map((p) => Participant(

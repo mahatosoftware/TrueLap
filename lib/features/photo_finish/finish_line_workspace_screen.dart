@@ -11,10 +11,12 @@ import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/camera_evidence/live_camera_service.dart';
 import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
 import 'package:truelap/features/camera_evidence/recordings_browser_screen.dart';
+import 'package:truelap/features/camera_evidence/video_timestamp_config.dart';
 import 'package:truelap/features/photo_finish/automated_crossing_service.dart';
 import 'package:truelap/features/photo_finish/evidence_package.dart';
 import 'package:truelap/features/photo_finish/hardware_photocell_gateway.dart';
 import 'package:truelap/features/photo_finish/motion_playback_controller.dart';
+import 'package:truelap/features/photo_finish/video_timestamp_overlay_widget.dart';
 import 'package:truelap/features/photo_finish/vision_pipeline_service.dart';
 import 'package:truelap/features/timing/timing_engine.dart';
 import 'package:uuid/uuid.dart';
@@ -81,6 +83,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
   final Map<int, int> _markedCrossingFrames = {};
   final Map<int, bool> _torsoAlignedConfirmations = {};
   AdjudicationOutcome _selectedOutcome = AdjudicationOutcome.closeFinishResolved;
+  bool _sortByRank = true;
 
   // Automated Crossing State
   final Map<int, AutoCrossingMark> _autoCrossingMarks = {};
@@ -138,6 +141,15 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
     });
 
     _liveCameraService = widget.liveCameraService ?? LiveCameraService();
+    _liveCameraService.updateTimestampConfig(
+      _liveCameraService.timestampConfig.copyWith(
+        tournamentName: widget.event.name.isNotEmpty
+            ? widget.event.name
+            : '${widget.race.category} ${widget.race.discipline}',
+        matchId: '${widget.race.discipline} H${widget.heat.heatNumber}',
+        cameraLabel: primaryCam?.cameraName ?? 'Finish Line Cam A',
+      ),
+    );
     _liveCameraService.addListener(_onCameraUpdated);
     _liveCameraService.initialize();
     if (widget.startInLiveCameraMode && (widget.initialVideoPath == null || widget.initialVideoPath!.isEmpty)) {
@@ -461,7 +473,12 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
         );
       }
     } else {
-      final started = await _liveCameraService.startVideoRecording();
+      _liveCameraService.updateTimestampConfig(
+        _liveCameraService.timestampConfig.copyWith(finishLineX: _hairlineX),
+      );
+      final started = await _liveCameraService.startVideoRecording(
+        matchElapsedMillis: _controller.state.elapsedMillisFromT0,
+      );
       if (started) {
         _startRecUiTimer();
       } else if (mounted) {
@@ -653,11 +670,18 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
       leaderElapsed = ((_markedCrossingFrames[sortedLanes.first.laneNumber]! - state.t0StartFrame) * 1000) ~/ state.fps;
     }
 
+    int positionIndex = 0;
     int currentRank = 1;
+    int? prevElapsed;
     for (final lane in sortedLanes) {
       final crossingFrame = _markedCrossingFrames[lane.laneNumber];
       if (crossingFrame != null) {
+        positionIndex++;
         final athleteElapsed = ((crossingFrame - state.t0StartFrame) * 1000) ~/ state.fps;
+        if (prevElapsed != null && athleteElapsed != prevElapsed) {
+          currentRank = positionIndex;
+        }
+        prevElapsed = athleteElapsed;
         final deltaToLeader = athleteElapsed - leaderElapsed;
 
         crossings.add(AthleteCrossingAnnotation(
@@ -669,7 +693,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
           elapsedMillis: athleteElapsed,
           deltaFromLeaderMillis: deltaToLeader,
           isTorsoAligned: _torsoAlignedConfirmations[lane.laneNumber] ?? false,
-          recommendedRank: currentRank++,
+          recommendedRank: currentRank,
         ));
       }
     }
@@ -842,12 +866,22 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                 // Layer 1: Live Hardware Camera Stream OR Real Video Playback OR Simulated Photo-Finish Canvas
                                 if (_isLiveCameraMode && _liveCameraService.isInitialized)
                                   Positioned.fill(
-                                    child: FittedBox(
-                                      fit: BoxFit.cover,
-                                      child: SizedBox(
-                                        width: _liveCameraService.controller!.value.previewSize?.height ?? 1920,
-                                        height: _liveCameraService.controller!.value.previewSize?.width ?? 1080,
-                                        child: CameraPreview(_liveCameraService.controller!),
+                                    child: Center(
+                                      child: ClipRect(
+                                        child: CameraPreview(
+                                          _liveCameraService.controller!,
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              _buildWorkspaceHairlineOverlay(),
+                                              VideoTimestampLiveOverlay(
+                                                cameraService: _liveCameraService,
+                                                matchElapsedMillis: state.elapsedMillisFromT0,
+                                                previewFrameNumber: state.currentFrame,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   )
@@ -858,22 +892,34 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                     child: Center(
                                       child: AspectRatio(
                                         aspectRatio: _videoPlayerController!.value.aspectRatio,
-                                        child: VideoPlayer(_videoPlayerController!),
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            VideoPlayer(_videoPlayerController!),
+                                            _buildWorkspaceHairlineOverlay(),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   )
                                 else
                                   Positioned.fill(
-                                    child: CustomPaint(
-                                      painter: _FinishCanvasPainter(
-                                        currentFrame: state.currentFrame,
-                                        t0Frame: state.t0StartFrame,
-                                        hairlineX: _hairlineX,
-                                        lanes: widget.heat.lanes,
-                                        autoMarks: _autoCrossingMarks,
-                                        torsoPolygons: _torsoPolygons,
-                                        tracks: _activeTracks,
-                                      ),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        CustomPaint(
+                                          painter: _FinishCanvasPainter(
+                                            currentFrame: state.currentFrame,
+                                            t0Frame: state.t0StartFrame,
+                                            hairlineX: _hairlineX,
+                                            lanes: widget.heat.lanes,
+                                            autoMarks: _autoCrossingMarks,
+                                            torsoPolygons: _torsoPolygons,
+                                            tracks: _activeTracks,
+                                          ),
+                                        ),
+                                        _buildWorkspaceHairlineOverlay(),
+                                      ],
                                     ),
                                   ),
 
@@ -924,31 +970,34 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
 
-                          // Interactive Draggable Hairline
-                          Positioned(
-                            left: MediaQuery.of(context).size.width * (_isSideBySideMode ? 0.35 : 0.45) * _hairlineX,
-                            top: 0,
-                            bottom: 0,
-                            child: GestureDetector(
-                              onHorizontalDragUpdate: (details) {
-                                setState(() {
-                                  _hairlineX = (_hairlineX + details.primaryDelta! / 400).clamp(0.05, 0.95);
-                                });
-                              },
-                              child: Container(
-                                width: 24,
-                                color: Colors.transparent,
-                                child: Center(
-                                  child: Container(
-                                    width: 2.5,
-                                    color: TrueLapColors.falseStartRed,
+                                if (_isLiveCameraMode && !_liveCameraService.isInitialized)
+                                  VideoTimestampLiveOverlay(
+                                    cameraService: _liveCameraService,
+                                    matchElapsedMillis: state.elapsedMillisFromT0,
+                                    previewFrameNumber: state.currentFrame,
                                   ),
-                                ),
-                              ),
+
+                                if (_liveCameraService.isProcessingOverlay)
+                                  Positioned.fill(
+                                    child: Container(
+                                      color: Colors.black.withValues(alpha: 0.7),
+                                      child: const Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            CircularProgressIndicator(color: TrueLapColors.cyanAccent),
+                                            SizedBox(height: 12),
+                                            Text(
+                                              'Burning PTS Timestamp Overlay into Video...',
+                                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
 
@@ -1099,12 +1148,14 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                           children: [
                             if (_liveCameraService.isInitialized)
                               Positioned.fill(
-                                child: FittedBox(
-                                  fit: BoxFit.cover,
-                                  child: SizedBox(
-                                    width: _liveCameraService.controller!.value.previewSize?.height ?? 1920,
-                                    height: _liveCameraService.controller!.value.previewSize?.width ?? 1080,
-                                    child: CameraPreview(_liveCameraService.controller!),
+                                child: Center(
+                                  child: AspectRatio(
+                                    aspectRatio: _liveCameraService.getPreviewAspectRatio(
+                                      isLandscape: MediaQuery.of(context).orientation == Orientation.landscape,
+                                    ),
+                                    child: ClipRect(
+                                      child: CameraPreview(_liveCameraService.controller!),
+                                    ),
                                   ),
                                 ),
                               )
@@ -1227,6 +1278,23 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                             setState(() => _autoStopEnabled = !_autoStopEnabled);
                           },
                         ),
+                        IconButton(
+                          key: const Key('btn_timestamp_settings'),
+                          icon: Icon(
+                            Icons.more_time,
+                            color: _liveCameraService.timestampConfig.enabled
+                                ? TrueLapColors.cyanAccent
+                                : Colors.white54,
+                            size: 18,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                          tooltip: 'Timestamp Burn-In Overlay Settings',
+                          onPressed: () => showTimestampOverlaySettingsSheet(
+                            context: context,
+                            cameraService: _liveCameraService,
+                          ),
+                        ),
                       ],
                     ),
                     Wrap(
@@ -1262,7 +1330,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                           ),
                           icon: Icon(_liveCameraService.isRecording ? Icons.stop : Icons.fiber_manual_record, size: 14),
                           label: Text(
-                            _liveCameraService.isRecording ? 'STOP REC' : 'REC VIDEO',
+                            _liveCameraService.isRecording
+                                ? 'STOP REC (${VideoTimestampOverlayConfig.formatShortDuration(_liveCameraService.recordingElapsedMillis)})'
+                                : 'REC VIDEO',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
                           ),
                           onPressed: _toggleVideoRecording,
@@ -1279,6 +1349,35 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                           label: const Text('SNAPSHOT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                           onPressed: _captureFinishFrame,
                         ),
+                        if (_liveCameraService.availableZoomLevels.length > 1)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: _liveCameraService.availableZoomLevels.map((zoom) {
+                              final isActive = (_liveCameraService.currentZoomLevel - zoom).abs() < 0.15;
+                              final label = zoom < 1.0 ? '0.5x' : '${zoom.toInt()}x';
+                              return GestureDetector(
+                                key: Key('btn_workspace_lens_${label.replaceAll(".", "_")}'),
+                                onTap: () => _liveCameraService.setZoomLevel(zoom),
+                                child: Container(
+                                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: isActive ? TrueLapColors.electricBlue : Colors.black45,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: isActive ? Colors.white : TrueLapColors.cardBorder),
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      color: isActive ? Colors.white : TrueLapColors.textMuted,
+                                      fontSize: 10,
+                                      fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
                       ],
                     ),
                   ],
@@ -1414,7 +1513,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
               flex: isCompactHeight ? 5 : 4,
               child: Container(
                 color: const Color(0xFF0F172A),
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 child: Row(
                   children: [
                     // Athlete Crossing Comparison Table
@@ -1565,6 +1664,32 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                 ),
                               ),
                               const SizedBox(width: 6),
+                              InkWell(
+                                key: const Key('btn_toggle_sort_by_rank'),
+                                onTap: () => setState(() => _sortByRank = !_sortByRank),
+                                borderRadius: BorderRadius.circular(4),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: _sortByRank
+                                        ? TrueLapColors.electricBlue.withValues(alpha: 0.25)
+                                        : const Color(0xFF1E293B),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: _sortByRank ? TrueLapColors.electricBlue : Colors.white24,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _sortByRank ? 'Order: Rank' : 'Order: Lane',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
                               // Finish Rule dropdown
                               DropdownButton<SportFinishReferenceRule>(
                                 value: _selectedRule,
@@ -1581,112 +1706,64 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                                   if (val != null) setState(() => _selectedRule = val);
                                 },
                               ),
+                              const SizedBox(width: 6),
+                              ElevatedButton.icon(
+                                key: const Key('btn_seal_and_submit'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: TrueLapColors.emeraldVerified,
+                                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+                                  minimumSize: const Size(0, 28),
+                                ),
+                                icon: const Icon(Icons.verified, color: Colors.white, size: 14),
+                                label: const Text(
+                                  'SUBMIT TO REFEREE',
+                                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10),
+                                ),
+                                onPressed: _generateAndSubmitEvidence,
+                              ),
                             ],
                           ),
-                          const SizedBox(height: 6),
+                          _buildProvisionalWinnerBanner(),
+                          const SizedBox(height: 4),
                           Expanded(
-                            child: ListView.builder(
-                              itemCount: widget.heat.lanes.length,
-                              itemBuilder: (context, index) {
-                                final lane = widget.heat.lanes[index];
-                                return _buildLaneCrossingRow(lane);
+                            child: Builder(
+                              builder: (context) {
+                                final rankings = _computeProvisionalRankings();
+                                final rankByLane = {
+                                  for (final r in rankings) r.lane.laneNumber: r,
+                                };
+                                final displayLanes = List<Lane>.from(widget.heat.lanes);
+                                if (_sortByRank) {
+                                  displayLanes.sort((a, b) {
+                                    final ra = rankByLane[a.laneNumber];
+                                    final rb = rankByLane[b.laneNumber];
+                                    if (ra == null && rb == null) {
+                                      return a.laneNumber.compareTo(b.laneNumber);
+                                    }
+                                    if (ra == null) return 1;
+                                    if (rb == null) return -1;
+                                    final cmp = ra.elapsedMillis.compareTo(rb.elapsedMillis);
+                                    return cmp != 0
+                                        ? cmp
+                                        : a.laneNumber.compareTo(b.laneNumber);
+                                  });
+                                }
+                                return ListView.builder(
+                                  itemCount: displayLanes.length,
+                                  itemBuilder: (context, index) {
+                                    final lane = displayLanes[index];
+                                    final ranked = rankByLane[lane.laneNumber];
+                                    return _buildLaneCrossingRow(
+                                      lane,
+                                      rank: ranked?.rank,
+                                      deltaFromLeaderMillis: ranked?.deltaMillis,
+                                    );
+                                  },
+                                );
                               },
                             ),
                           ),
                         ],
-                      ),
-                    ),
-
-                    const VerticalDivider(color: Color(0xFF334155), width: 16),
-
-                    // Judge Decision & Sign-off Panel (Scrollable to prevent bottom overflow)
-                    Expanded(
-                      flex: 4,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildProvisionalWinnerBanner(),
-                            const Text(
-                              'ADJUDICATION & EVIDENCE SEAL',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: TrueLapColors.textMuted, letterSpacing: 0.8),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 6),
-                            DropdownButtonFormField<AdjudicationOutcome>(
-                              key: const Key('dropdown_outcome'),
-                              initialValue: _selectedOutcome,
-                              isExpanded: true,
-                              dropdownColor: const Color(0xFF1E293B),
-                              decoration: const InputDecoration(
-                                labelText: 'Adjudication Decision',
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                              ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: AdjudicationOutcome.closeFinishResolved,
-                                  child: Text('Close Finish — Photo Resolved', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
-                                ),
-                                DropdownMenuItem(
-                                  value: AdjudicationOutcome.clearWinner,
-                                  child: Text('Clear Separation', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
-                                ),
-                                DropdownMenuItem(
-                                  value: AdjudicationOutcome.deadHeatTie,
-                                  child: Text('Dead Heat Tie (Rule 167)', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
-                                ),
-                                DropdownMenuItem(
-                                  value: AdjudicationOutcome.insufficientEvidence,
-                                  child: Text('Insufficient Evidence', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11)),
-                                ),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) setState(() => _selectedOutcome = val);
-                              },
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              key: const Key('input_wind_speed'),
-                              controller: _windController,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                              style: const TextStyle(fontSize: 11),
-                              decoration: const InputDecoration(
-                                labelText: 'Wind Gauge (m/s, e.g. +1.4)',
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              key: const Key('input_notes'),
-                              controller: _notesController,
-                              maxLines: 2,
-                              style: const TextStyle(fontSize: 11),
-                              decoration: const InputDecoration(
-                                labelText: 'Judge Observations & Comments',
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.all(8),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            ElevatedButton.icon(
-                              key: const Key('btn_seal_and_submit'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: TrueLapColors.emeraldVerified,
-                                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                              ),
-                              icon: const Icon(Icons.verified, color: Colors.white, size: 16),
-                              label: const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text('SUBMIT EVIDENCE TO REFEREE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
-                              ),
-                              onPressed: _generateAndSubmitEvidence,
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   ],
@@ -1699,44 +1776,130 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
     );
   }
 
-  Widget _buildProvisionalWinnerBanner() {
-    final entries = <({Lane lane, int frame})>[];
+  String _ordinal(int rank) {
+    if (rank % 100 >= 11 && rank % 100 <= 13) return '${rank}th';
+    switch (rank % 10) {
+      case 1:
+        return '${rank}st';
+      case 2:
+        return '${rank}nd';
+      case 3:
+        return '${rank}rd';
+      default:
+        return '${rank}th';
+    }
+  }
+
+  List<({Lane lane, int frame, int elapsedMillis, int deltaMillis, int rank})>
+      _computeProvisionalRankings() {
+    final raw = <({Lane lane, int frame, int elapsedMillis})>[];
     for (final lane in widget.heat.lanes) {
-      final frame = _markedCrossingFrames[lane.laneNumber] ?? _autoCrossingMarks[lane.laneNumber]?.detectedFrame;
+      final frame =
+          _markedCrossingFrames[lane.laneNumber] ??
+          _autoCrossingMarks[lane.laneNumber]?.detectedFrame;
       if (frame != null) {
-        entries.add((lane: lane, frame: frame));
+        final elapsedMs =
+            ((frame - _controller.state.t0StartFrame) * 1000) ~/
+            _controller.state.fps;
+        raw.add((lane: lane, frame: frame, elapsedMillis: elapsedMs));
       }
     }
-    if (entries.isEmpty) {
+    if (raw.isEmpty) return const [];
+
+    raw.sort((a, b) {
+      final cmp = a.elapsedMillis.compareTo(b.elapsedMillis);
+      return cmp != 0 ? cmp : a.lane.laneNumber.compareTo(b.lane.laneNumber);
+    });
+
+    final leaderMs = raw.first.elapsedMillis;
+    final ranked =
+        <({Lane lane, int frame, int elapsedMillis, int deltaMillis, int rank})>[];
+    int currentRank = 1;
+    int? prevMs;
+    for (int i = 0; i < raw.length; i++) {
+      final item = raw[i];
+      if (prevMs != null && item.elapsedMillis != prevMs) {
+        currentRank = i + 1;
+      }
+      prevMs = item.elapsedMillis;
+      ranked.add((
+        lane: item.lane,
+        frame: item.frame,
+        elapsedMillis: item.elapsedMillis,
+        deltaMillis: item.elapsedMillis - leaderMs,
+        rank: currentRank,
+      ));
+    }
+    return ranked;
+  }
+
+  Color _rankColor(int rank) {
+    switch (rank) {
+      case 1:
+        return Colors.amber;
+      case 2:
+        return const Color(0xFFCBD5E1);
+      case 3:
+        return const Color(0xFFD97706);
+      default:
+        return const Color(0xFF64748B);
+    }
+  }
+
+  Widget _buildProvisionalWinnerBanner() {
+    final rankings = _computeProvisionalRankings();
+    if (rankings.isEmpty) {
       return const SizedBox.shrink();
     }
-    entries.sort((a, b) => a.frame.compareTo(b.frame));
-    final winner = entries.first;
-    final winnerMs = ((winner.frame - _controller.state.t0StartFrame) * 1000) ~/ _controller.state.fps;
-    final formatted = TimingEngine.formatElapsed(winnerMs);
+    final winner = rankings.first;
+    final winnerTime = TimingEngine.formatElapsed(winner.elapsedMillis);
+    final top3 = rankings.take(3).toList();
 
     return Container(
       key: const Key('provisional_winner_banner'),
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: TrueLapColors.emeraldVerified.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: TrueLapColors.emeraldVerified),
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.emoji_events, color: Colors.amber, size: 16),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'WINNER: Lane ${winner.lane.laneNumber} • #${winner.lane.bibNumber} ${winner.lane.participantName} ($formatted s)',
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.emoji_events, color: Colors.amber, size: 14),
+            const SizedBox(width: 6),
+            Text(
+              'WINNER: Lane ${winner.lane.laneNumber} • #${winner.lane.bibNumber} ${winner.lane.participantName} ($winnerTime s)',
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
-          ),
-        ],
+            if (top3.length > 1) ...[
+              const SizedBox(width: 10),
+              for (final entry in top3) ...[
+                Container(
+                  key: Key('podium_rank_${entry.rank}_lane_${entry.lane.laneNumber}'),
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: _rankColor(entry.rank).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: _rankColor(entry.rank).withValues(alpha: 0.7)),
+                  ),
+                  child: Text(
+                    '${_ordinal(entry.rank)}: L${entry.lane.laneNumber} ${TimingEngine.formatElapsed(entry.elapsedMillis)}s${entry.deltaMillis > 0 ? " (+${(entry.deltaMillis / 1000.0).toStringAsFixed(3)}s)" : ""}',
+                    style: TextStyle(
+                      color: _rankColor(entry.rank),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -1770,7 +1933,11 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
     );
   }
 
-  Widget _buildLaneCrossingRow(Lane lane) {
+  Widget _buildLaneCrossingRow(
+    Lane lane, {
+    int? rank,
+    int? deltaFromLeaderMillis,
+  }) {
     final markedFrame = _markedCrossingFrames[lane.laneNumber];
     final autoMark = _autoCrossingMarks[lane.laneNumber];
     final isMarked = markedFrame != null;
@@ -1781,11 +1948,31 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
 
     return Card(
       color: const Color(0xFF1E293B),
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: const EdgeInsets.only(bottom: 4),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           children: [
+            if (rank != null) ...[
+              Container(
+                key: Key('lane_${lane.laneNumber}_rank_badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _rankColor(rank).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: _rankColor(rank)),
+                ),
+                child: Text(
+                  _ordinal(rank),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: _rankColor(rank),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
             CircleAvatar(
               radius: 12,
               backgroundColor: TrueLapColors.electricBlue,
@@ -1853,17 +2040,34 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
                 onTap: () {
                   if (displayFrame != null) _controller.seekToFrame(displayFrame);
                 },
-                child: Text(
-                  displayFrame != null
-                      ? '${TimingEngine.formatElapsed(elapsedMillis)}s (f#$displayFrame)'
-                      : 'Not Marked',
-                  style: TextStyle(
-                    color: isMarked ? Colors.white : (autoMark != null ? TrueLapColors.cyanAccent : Colors.amber),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      displayFrame != null
+                          ? '${TimingEngine.formatElapsed(elapsedMillis)}s (f#$displayFrame)'
+                          : 'Not Marked',
+                      style: TextStyle(
+                        color: isMarked ? Colors.white : (autoMark != null ? TrueLapColors.cyanAccent : Colors.amber),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (deltaFromLeaderMillis != null && deltaFromLeaderMillis > 0)
+                      Text(
+                        '+${(deltaFromLeaderMillis / 1000.0).toStringAsFixed(3)}s',
+                        style: const TextStyle(
+                          color: TrueLapColors.textMuted,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -1902,6 +2106,44 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Draggable finish-line hairline strictly bounded to the active camera/video/canvas frame.
+  Widget _buildWorkspaceHairlineOverlay() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final lineLeft = (constraints.maxWidth * _hairlineX) - 12;
+        final maxLeft = (constraints.maxWidth - 24).clamp(0.0, double.infinity);
+        return Stack(
+          children: [
+            Positioned(
+              left: lineLeft.clamp(0.0, maxLeft),
+              top: 0,
+              bottom: 0,
+              width: 24,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragUpdate: (details) {
+                  setState(() {
+                    final delta = details.primaryDelta! / constraints.maxWidth;
+                    _hairlineX = (_hairlineX + delta).clamp(0.05, 0.95);
+                  });
+                  _liveCameraService.updateTimestampConfig(
+                    _liveCameraService.timestampConfig.copyWith(finishLineX: _hairlineX),
+                  );
+                },
+                child: Center(
+                  child: Container(
+                    width: 2.5,
+                    color: TrueLapColors.falseStartRed,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

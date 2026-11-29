@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:truelap/core/auth/tournament_rbac_models.dart';
 import 'package:truelap/core/models/tournament_models.dart';
 import 'package:truelap/core/services/tournament_rbac_service.dart';
@@ -79,6 +80,42 @@ class _TournamentMembersScreenState extends State<TournamentMembersScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const Key('btn_members_show_qr'),
+            icon: const Icon(Icons.qr_code_2, color: TrueLapColors.cyanAccent),
+            tooltip: 'Tournament Join QR Code',
+            onPressed: () {
+              showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text('Join ${widget.tournament.name}'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: QrImageView(
+                          data: widget.tournament.joinQrPayload,
+                          version: QrVersions.auto,
+                          size: 180,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SelectableText('ID: ${widget.tournament.id}  •  PIN: ${widget.tournament.sessionPin}',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+                  ],
+                ),
+              );
+            },
+          ),
           if (widget.rbacService.hasPermission(widget.tournament.id, widget.currentUserId, TournamentPermissions.viewAuditLog))
             IconButton(
               key: const Key('btn_view_audit_log'),

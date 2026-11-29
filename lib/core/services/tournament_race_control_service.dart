@@ -295,6 +295,72 @@ class TournamentRaceControlController extends ChangeNotifier {
     await _persistState();
   }
 
+  /// Closes / archives a tournament so it is marked as completed.
+  Future<void> closeTournament(String tournamentId) async {
+    final idx = _tournaments.indexWhere((t) => t.id == tournamentId);
+    if (idx < 0) return;
+    _tournaments[idx] = _tournaments[idx].copyWith(
+      isClosed: true,
+      closedAt: DateTime.now(),
+    );
+    notifyListeners();
+    await _persistState();
+  }
+
+  /// Reopens a previously closed tournament.
+  Future<void> reopenTournament(String tournamentId) async {
+    final idx = _tournaments.indexWhere((t) => t.id == tournamentId);
+    if (idx < 0) return;
+    _tournaments[idx] = _tournaments[idx].copyWith(
+      isClosed: false,
+      clearClosedAt: true,
+    );
+    notifyListeners();
+    await _persistState();
+  }
+
+  /// Finds an existing tournament by 7-char ID + PIN, or registers a remote
+  /// tournament shell locally when joining via QR code from another device.
+  Future<Tournament?> joinTournamentByCode({
+    required String tournamentId,
+    required String pin,
+    String? tournamentName,
+  }) async {
+    final normId = tournamentId.trim().toUpperCase();
+    final normPin = pin.trim();
+    final existingIdx = _tournaments.indexWhere((t) => t.id.toUpperCase() == normId);
+    if (existingIdx >= 0) {
+      final existing = _tournaments[existingIdx];
+      if (existing.sessionPin.trim() != normPin && normPin.isNotEmpty) {
+        return null;
+      }
+      _activateFirstAvailableHeat(existing, forceSwitch: true);
+      notifyListeners();
+      await _persistState();
+      return existing;
+    }
+
+    // Remote tournament scanned via QR: create local synced shell so user can join & await role assignment
+    if (normId.length != 7 || normPin.isEmpty) return null;
+    final now = DateTime.now();
+    final joined = Tournament(
+      id: normId,
+      orgId: 'org_joined',
+      ownerId: 'remote_owner',
+      name: (tournamentName != null && tournamentName.trim().isNotEmpty)
+          ? tournamentName.trim()
+          : 'Tournament $normId',
+      venue: 'Synced Session',
+      startDate: now,
+      endDate: now.add(const Duration(days: 1)),
+      sessionPin: normPin,
+    );
+    _tournaments.add(joined);
+    notifyListeners();
+    await _persistState();
+    return joined;
+  }
+
   /// Updates lane assignments for a heat before the race starts.
   Future<void> updateHeatLanes({
     required String tournamentId,

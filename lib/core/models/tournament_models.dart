@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/features/fixtures/heat_generator.dart';
 import 'package:truelap/features/fixtures/qualification_engine.dart';
@@ -195,6 +196,28 @@ class Tournament {
   final List<Participant> participants;
   final Map<String, OfficialResult> heatResults; // keyed by heatId
   final Map<int, int> scoringRules;
+  final bool isClosed;
+  final DateTime? closedAt;
+
+  static final Random _secureRandom = Random.secure();
+  static const String _idAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+  /// Generates a 7-character uppercase alphanumeric tournament ID (e.g. `A7K9P2M`).
+  static String generateTournamentId() {
+    return List.generate(
+      7,
+      (_) => _idAlphabet[_secureRandom.nextInt(_idAlphabet.length)],
+    ).join();
+  }
+
+  /// Generates a random 6-digit numeric session PIN.
+  static String generateSessionPin() {
+    return (100000 + _secureRandom.nextInt(900000)).toString();
+  }
+
+  /// Deep-link QR payload for joining this tournament.
+  String get joinQrPayload =>
+      'truelap://join?tournamentId=$id&pin=$sessionPin&name=${Uri.encodeComponent(name)}';
 
   const Tournament({
     required this.id,
@@ -211,6 +234,8 @@ class Tournament {
     this.participants = const [],
     this.heatResults = const {},
     this.scoringRules = const {1: 10, 2: 7, 3: 5, 4: 3, 5: 1},
+    this.isClosed = false,
+    this.closedAt,
   });
 
   Event toDomainEvent() => Event(
@@ -238,6 +263,9 @@ class Tournament {
     List<Participant>? participants,
     Map<String, OfficialResult>? heatResults,
     Map<int, int>? scoringRules,
+    bool? isClosed,
+    DateTime? closedAt,
+    bool clearClosedAt = false,
   }) {
     return Tournament(
       id: id,
@@ -254,6 +282,8 @@ class Tournament {
       participants: participants ?? this.participants,
       heatResults: heatResults ?? this.heatResults,
       scoringRules: scoringRules ?? this.scoringRules,
+      isClosed: isClosed ?? this.isClosed,
+      closedAt: clearClosedAt ? null : (closedAt ?? this.closedAt),
     );
   }
 
@@ -272,6 +302,8 @@ class Tournament {
         'participants': participants.map((p) => p.toJson()).toList(),
         'heatResults': heatResults.map((k, v) => MapEntry(k, v.toJson())),
         'scoringRules': scoringRules.map((k, v) => MapEntry(k.toString(), v)),
+        'isClosed': isClosed,
+        if (closedAt != null) 'closedAt': closedAt!.toIso8601String(),
       };
 
   factory Tournament.fromJson(Map<String, dynamic> json) => Tournament(
@@ -283,7 +315,11 @@ class Tournament {
         laneCount: json['laneCount'] as int? ?? 8,
         startDate: DateTime.parse(json['startDate'] as String),
         endDate: DateTime.parse(json['endDate'] as String),
-        sessionPin: json['sessionPin'] as String? ?? '482910',
+        sessionPin: json['sessionPin'] as String? ?? Tournament.generateSessionPin(),
+        isClosed: json['isClosed'] as bool? ?? false,
+        closedAt: json['closedAt'] != null
+            ? DateTime.tryParse(json['closedAt'] as String)
+            : null,
         categories: (json['categories'] as List<dynamic>?)
                 ?.map((c) => EventCategory.fromJson(c as Map<String, dynamic>))
                 .toList() ??

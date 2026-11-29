@@ -341,6 +341,46 @@ class TournamentRbacService extends ChangeNotifier {
     return updated;
   }
 
+  /// Enrolls a user who joined via Tournament QR code or 7-char ID + PIN.
+  /// Assigns [TournamentRole.viewer] initially so the Owner / Organizers can
+  /// subsequently assign their operational role in [TournamentMembersScreen].
+  TournamentMembership joinMemberViaQr({
+    required String tournamentId,
+    required String userId,
+    required String displayName,
+    required String email,
+  }) {
+    final map = _membersByTournament.putIfAbsent(tournamentId, () => {});
+    final existing = map[userId];
+    if (existing != null) {
+      return existing;
+    }
+    final now = DateTime.now();
+    final membership = TournamentMembership(
+      membershipId: 'qr_${tournamentId}_$userId',
+      tournamentId: tournamentId,
+      userId: userId,
+      displayName: displayName.isEmpty ? 'Joined Official' : displayName,
+      email: email,
+      role: TournamentRole.viewer,
+      membershipStatus: TournamentMembershipStatus.active,
+      invitedBy: 'qr_join',
+      createdAt: now,
+      updatedAt: now,
+    );
+    map[userId] = membership;
+    _recordAudit(
+      tournamentId: tournamentId,
+      userId: userId,
+      action: 'MEMBER_JOINED_VIA_QR',
+      entityType: 'TournamentMembership',
+      entityId: membership.membershipId,
+      newData: '${membership.displayName} (${membership.role.name})',
+    );
+    notifyListeners();
+    return membership;
+  }
+
   void removeMember({
     required String tournamentId,
     required String actorUserId,

@@ -127,4 +127,44 @@ void main() {
     // Verify feedback
     expect(find.textContaining('Playing test voice speech'), findsOneWidget);
   });
+
+  testWidgets('StarterScreen renders without overflow on narrow mobile viewport', (tester) async {
+    tester.view.physicalSize = const Size(360, 690);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const race = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Senior Women',
+      discipline: '100m Hurdles Final',
+      distanceMeters: 100,
+    );
+    const heat = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(laneNumber: 1, participantId: 'p1', participantName: 'Meera', bibNumber: '101', teamName: 'Alpha Athletics Club'),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StarterScreen(
+          race: race,
+          heat: heat,
+          onStartTriggered: () {},
+          onFalseStartAborted: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ALL SYSTEMS READY'), findsOneWidget);
+    expect(find.byKey(const Key('btn_marks')), findsOneWidget);
+    expect(find.byKey(const Key('btn_false_start')), findsOneWidget);
+  });
 }

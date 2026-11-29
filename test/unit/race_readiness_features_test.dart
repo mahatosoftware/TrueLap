@@ -185,10 +185,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify Wind Gauge field is present and included in EvidencePackage
-      final windField = find.byKey(const Key('input_wind_speed'));
-      expect(windField, findsOneWidget);
-      await tester.enterText(windField, '+1.4');
+      // Adjudication & Evidence Seal section removed; submit button remains accessible
+      expect(find.byKey(const Key('input_wind_speed')), findsNothing);
+      expect(find.byKey(const Key('btn_seal_and_submit')), findsOneWidget);
 
       // Live Camera mode is active and armed for Start Gun by default, without auto-recording on open
       expect(find.byKey(const Key('btn_auto_arm_t0')), findsOneWidget);
@@ -219,13 +218,12 @@ void main() {
 
       expect(liveCam.isRecording, true);
 
-      // Stop recording manually and submit evidence with wind speed
+      // Stop recording manually and submit results
       await tester.runAsync(() => liveCam.stopVideoRecording());
       await tester.tap(find.byKey(const Key('btn_seal_and_submit')));
       await tester.pumpAndSettle();
 
       expect(submitted, isNotNull);
-      expect(submitted!.windSpeedMps, 1.4);
     });
 
     testWidgets('RecordingsBrowserScreen lists persisted clips and supports delete', (tester) async {

@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:truelap/features/camera_evidence/video_overlay_burner.dart';
+import 'package:truelap/features/camera_evidence/video_timestamp_config.dart';
 
 class RecordedRaceClip {
   final String recordingId;
@@ -19,6 +22,17 @@ class RecordedRaceClip {
   final int fileSizeBytes;
   final String sha256Hash;
   final bool isSimulated;
+  final String? originalUnmodifiedPath;
+  final String? originalSha256Hash;
+  final bool hasBurnedTimestampOverlay;
+  final double? estimatedFps;
+  final int? frameCount;
+  final int? droppedFrames;
+  final String? matchId;
+  final String? tournamentName;
+  final String? cameraLabel;
+  final String? timingPrecisionNote;
+  final Map<String, dynamic>? timestampOverlayConfig;
 
   const RecordedRaceClip({
     required this.recordingId,
@@ -32,6 +46,17 @@ class RecordedRaceClip {
     required this.fileSizeBytes,
     required this.sha256Hash,
     this.isSimulated = false,
+    this.originalUnmodifiedPath,
+    this.originalSha256Hash,
+    this.hasBurnedTimestampOverlay = false,
+    this.estimatedFps,
+    this.frameCount,
+    this.droppedFrames,
+    this.matchId,
+    this.tournamentName,
+    this.cameraLabel,
+    this.timingPrecisionNote,
+    this.timestampOverlayConfig,
   });
 
   Map<String, dynamic> toJson() => {
@@ -46,6 +71,17 @@ class RecordedRaceClip {
     'fileSizeBytes': fileSizeBytes,
     'sha256Hash': sha256Hash,
     'isSimulated': isSimulated,
+    if (originalUnmodifiedPath != null) 'originalUnmodifiedPath': originalUnmodifiedPath,
+    if (originalSha256Hash != null) 'originalSha256Hash': originalSha256Hash,
+    'hasBurnedTimestampOverlay': hasBurnedTimestampOverlay,
+    if (estimatedFps != null) 'estimatedFps': estimatedFps,
+    if (frameCount != null) 'frameCount': frameCount,
+    if (droppedFrames != null) 'droppedFrames': droppedFrames,
+    if (matchId != null) 'matchId': matchId,
+    if (tournamentName != null) 'tournamentName': tournamentName,
+    if (cameraLabel != null) 'cameraLabel': cameraLabel,
+    if (timingPrecisionNote != null) 'timingPrecisionNote': timingPrecisionNote,
+    if (timestampOverlayConfig != null) 'timestampOverlayConfig': timestampOverlayConfig,
   };
 
   factory RecordedRaceClip.fromJson(Map<String, dynamic> json) {
@@ -61,6 +97,17 @@ class RecordedRaceClip {
       fileSizeBytes: (json['fileSizeBytes'] as num?)?.toInt() ?? 0,
       sha256Hash: json['sha256Hash'] as String? ?? '',
       isSimulated: json['isSimulated'] as bool? ?? false,
+      originalUnmodifiedPath: json['originalUnmodifiedPath'] as String?,
+      originalSha256Hash: json['originalSha256Hash'] as String?,
+      hasBurnedTimestampOverlay: json['hasBurnedTimestampOverlay'] as bool? ?? false,
+      estimatedFps: (json['estimatedFps'] as num?)?.toDouble(),
+      frameCount: (json['frameCount'] as num?)?.toInt(),
+      droppedFrames: (json['droppedFrames'] as num?)?.toInt(),
+      matchId: json['matchId'] as String?,
+      tournamentName: json['tournamentName'] as String?,
+      cameraLabel: json['cameraLabel'] as String?,
+      timingPrecisionNote: json['timingPrecisionNote'] as String?,
+      timestampOverlayConfig: json['timestampOverlayConfig'] as Map<String, dynamic>?,
     );
   }
 }
@@ -88,13 +135,27 @@ class LiveCameraService with ChangeNotifier {
   bool _isRecording = false;
   bool _isAutoArmed = false;
   DateTime? _recordingStartedAt;
+  final Stopwatch _recordingStopwatch = Stopwatch();
+  int _matchElapsedAtStartMillis = 0;
+  bool _isProcessingOverlay = false;
+  VideoTimestampOverlayConfig _timestampConfig = const VideoTimestampOverlayConfig();
+  final VideoOverlayBurner _overlayBurner;
+  RecordedRaceClip? _lastRecordedClip;
   XFile? _lastRecordedVideo;
   String? _lastVideoSha256;
+  XFile? _lastCapturedPhoto;
+  double _minZoomLevel = 1.0;
+  double _maxZoomLevel = 1.0;
+  double _currentZoomLevel = 1.0;
+  List<double> _availableZoomLevels = const [1.0];
   Timer? _autoStopTimer;
   final Directory? storageDirectoryOverride;
   static final List<RecordedRaceClip> _inMemoryFallbackClips = [];
 
-  LiveCameraService({this.storageDirectoryOverride});
+  LiveCameraService({
+    this.storageDirectoryOverride,
+    VideoOverlayBurner? overlayBurner,
+  }) : _overlayBurner = overlayBurner ?? const VideoOverlayBurner();
 
   List<CameraDescription> get cameras => _availableCameras;
   List<CameraDescription> get discoveredCameras => _availableCameras;
@@ -108,9 +169,27 @@ class LiveCameraService with ChangeNotifier {
   bool get isFocusLocked => _isFocusLocked;
   bool get isRecording => _isRecording;
   bool get isAutoArmed => _isAutoArmed;
+  bool get isProcessingOverlay => _isProcessingOverlay;
   DateTime? get recordingStartedAt => _recordingStartedAt;
+  int get recordingElapsedMillis => _recordingStopwatch.elapsedMilliseconds;
+  int get matchElapsedAtStartMillis => _matchElapsedAtStartMillis;
+  VideoTimestampOverlayConfig get timestampConfig => _timestampConfig;
+  RecordedRaceClip? get lastRecordedClip => _lastRecordedClip;
   XFile? get lastRecordedVideo => _lastRecordedVideo;
   String? get lastVideoSha256 => _lastVideoSha256;
+  XFile? get lastCapturedPhoto => _lastCapturedPhoto;
+
+  void updateTimestampConfig(VideoTimestampOverlayConfig config) {
+    _timestampConfig = config;
+    notifyListeners();
+  }
+  double get minZoomLevel => _minZoomLevel;
+  double get maxZoomLevel => _maxZoomLevel;
+  double get currentZoomLevel => _currentZoomLevel;
+  List<double> get availableZoomLevels => List.unmodifiable(_availableZoomLevels);
+  bool get hasUltraWide =>
+      _availableZoomLevels.any((z) => z < 1.0) ||
+      _availableCameras.any((c) => c.lensType == CameraLensType.ultraWide);
 
   /// Recommended capture window based on track discipline distance.
   static Duration recommendedRecordWindowForDiscipline(String discipline) {
@@ -153,10 +232,16 @@ class LiveCameraService with ChangeNotifier {
         return false;
       }
 
-      // Prioritize rear/back camera (typically mounted in-line with finish plane)
+      // Prioritize rear/back camera (typically mounted in-line with finish plane).
+      // Prefer an ultra-wide physical back lens if explicitly reported by hardware.
       int targetIndex = _availableCameras.indexWhere(
-        (cam) => cam.lensDirection == CameraLensDirection.back,
+        (cam) => cam.lensDirection == CameraLensDirection.back && cam.lensType == CameraLensType.ultraWide,
       );
+      if (targetIndex < 0) {
+        targetIndex = _availableCameras.indexWhere(
+          (cam) => cam.lensDirection == CameraLensDirection.back,
+        );
+      }
       if (targetIndex < 0) targetIndex = 0;
       _selectedCameraIndex = targetIndex;
 
@@ -192,7 +277,59 @@ class LiveCameraService with ChangeNotifier {
     } catch (_) {
       // Optional optimization; some platforms/simulators don't implement prepareForVideoRecording
     }
+
+    // Discover optical and digital zoom range (ultra-wide < 1.0x, wide 1.0x, telephoto >= 2.0x)
+    try {
+      _minZoomLevel = await newController.getMinZoomLevel();
+      _maxZoomLevel = await newController.getMaxZoomLevel();
+    } catch (_) {
+      _minZoomLevel = 1.0;
+      _maxZoomLevel = 1.0;
+    }
+
+    final options = <double>[];
+    // If hardware supports ultra-wide FOV (< 1.0x)
+    if (_minZoomLevel <= 0.65) {
+      options.add(_minZoomLevel <= 0.55 ? 0.5 : double.parse(_minZoomLevel.toStringAsFixed(1)));
+    }
+    // Standard 1x lens
+    if (_minZoomLevel <= 1.0 && _maxZoomLevel >= 1.0) {
+      options.add(1.0);
+    }
+    // Telephoto 2x lens
+    if (_maxZoomLevel >= 2.0) {
+      options.add(2.0);
+    }
+    if (options.isEmpty) {
+      options.add(1.0);
+    }
+    _availableZoomLevels = options;
+
+    // Default to the widest suitable field of view to maximize finish-line coverage
+    _currentZoomLevel = _availableZoomLevels.first;
+    try {
+      await newController.setZoomLevel(_currentZoomLevel);
+    } catch (_) {}
+
     _controller = newController;
+  }
+
+  /// Sets the active optical / digital zoom level without stretching or distorting.
+  Future<void> setZoomLevel(double zoom) async {
+    final clamped = zoom.clamp(_minZoomLevel, _maxZoomLevel);
+    if (_controller == null || !_controller!.value.isInitialized) {
+      _currentZoomLevel = clamped;
+      notifyListeners();
+      return;
+    }
+    try {
+      await _controller!.setZoomLevel(clamped);
+      _currentZoomLevel = clamped;
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Set zoom error: $e';
+      notifyListeners();
+    }
   }
 
   /// Switches to the next available camera sensor (e.g., Back -> Front -> External)
@@ -266,13 +403,18 @@ class LiveCameraService with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts local high-speed video recording for finish line adjudication
-  Future<bool> startVideoRecording() async {
+  /// Starts local high-speed video recording for finish line adjudication.
+  /// Uses a monotonic [Stopwatch] for elapsed time accuracy.
+  Future<bool> startVideoRecording({int matchElapsedMillis = 0}) async {
     if (_isRecording) return true;
+    _matchElapsedAtStartMillis = matchElapsedMillis < 0 ? 0 : matchElapsedMillis;
     if (_controller == null || !_controller!.value.isInitialized) {
       // Allow simulated recording state tracking when hardware camera is unavailable
       _isRecording = true;
       _recordingStartedAt = DateTime.now();
+      _recordingStopwatch
+        ..reset()
+        ..start();
       notifyListeners();
       return true;
     }
@@ -280,6 +422,9 @@ class LiveCameraService with ChangeNotifier {
       await _controller!.startVideoRecording();
       _isRecording = true;
       _recordingStartedAt = DateTime.now();
+      _recordingStopwatch
+        ..reset()
+        ..start();
       notifyListeners();
       return true;
     } catch (e) {
@@ -357,7 +502,9 @@ class LiveCameraService with ChangeNotifier {
     metaFile.writeAsStringSync(jsonEncode(clip.toJson()));
   }
 
-  /// Stops local high-speed video recording and computes SHA-256 tamper hash
+  /// Stops local high-speed video recording, burns PTS-synchronized timestamp
+  /// overlay (when enabled), preserves optional unmodified original, and computes
+  /// SHA-256 tamper evidence hashes.
   Future<XFile?> stopVideoRecording({
     String raceId = 'race_active',
     String heatId = 'heat_1',
@@ -368,9 +515,11 @@ class LiveCameraService with ChangeNotifier {
 
     if (!_isRecording) return null;
 
+    _recordingStopwatch.stop();
     final startedAt = _recordingStartedAt ?? DateTime.now();
     final now = DateTime.now();
-    final durationMs = now.difference(startedAt).inMilliseconds.clamp(0, 3600000);
+    // Use monotonic Stopwatch elapsed time instead of wall-clock diff
+    final durationMs = _recordingStopwatch.elapsedMilliseconds.clamp(0, 3600000);
     final recordingId = 'rec_${now.millisecondsSinceEpoch}';
 
     if (_controller == null || !_controller!.value.isInitialized) {
@@ -381,19 +530,28 @@ class LiveCameraService with ChangeNotifier {
           .toString();
       _lastVideoSha256 = hash;
       _recordingStartedAt = null;
-      await _persistClipMetadata(RecordedRaceClip(
+      final clip = RecordedRaceClip(
         recordingId: recordingId,
         raceId: raceId,
         heatId: heatId,
         discipline: discipline,
         fileName: '$recordingId.mp4',
         filePath: 'simulated://$recordingId.mp4',
-        recordedAt: now,
+        recordedAt: startedAt,
         durationMillis: durationMs,
         fileSizeBytes: 0,
         sha256Hash: hash,
         isSimulated: true,
-      ));
+        hasBurnedTimestampOverlay: _timestampConfig.enabled || _timestampConfig.burnFinishLine,
+        matchId: _timestampConfig.matchId,
+        tournamentName: _timestampConfig.tournamentName,
+        cameraLabel: _timestampConfig.cameraLabel,
+        timingPrecisionNote:
+            'Monotonic clock elapsed time; simulated stream without hardware PTS.',
+        timestampOverlayConfig: _timestampConfig.toJson(),
+      );
+      _lastRecordedClip = clip;
+      await _persistClipMetadata(clip);
       notifyListeners();
       return null;
     }
@@ -405,48 +563,128 @@ class LiveCameraService with ChangeNotifier {
       _recordingStartedAt = null;
 
       XFile finalFile = tempFile;
+      String? originalPath;
+      String? originalHash;
+      bool hasBurned = false;
+      double? estimatedFps;
+      int? frameCount;
+      int? droppedFrames;
+      int finalDurationMs = durationMs;
+
       int sizeBytes = 0;
       String hash;
       try {
-        final bytes = await tempFile.readAsBytes();
-        sizeBytes = bytes.length;
-        hash = sha256.convert(bytes).toString();
+        final origBytes = await tempFile.readAsBytes();
+        sizeBytes = origBytes.length;
+        originalHash = sha256.convert(origBytes).toString();
+        hash = originalHash;
       } catch (_) {
         hash = sha256.convert(utf8.encode(tempFile.path)).toString();
       }
 
       final recDir = await _resolveRecordingsDirectory();
       final ext = p.extension(tempFile.path).isNotEmpty ? p.extension(tempFile.path) : '.mp4';
-      final fileName = '${discipline.replaceAll(RegExp(r"[^a-zA-Z0-9]+"), "_")}_${now.millisecondsSinceEpoch}$ext';
+      final safeDisp = discipline.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
+      final fileName = '${safeDisp}_${now.millisecondsSinceEpoch}$ext';
 
       if (recDir != null) {
         final destPath = p.join(recDir.path, fileName);
+        final origDestPath = p.join(
+          recDir.path,
+          '${safeDisp}_${now.millisecondsSinceEpoch}_original$ext',
+        );
+
         try {
-          await File(tempFile.path).copy(destPath);
-          finalFile = XFile(destPath);
-        } catch (_) {}
+          if (_timestampConfig.enabled || _timestampConfig.burnFinishLine) {
+            // Preserve raw unmodified video first when requested
+            final inputForBurn = _timestampConfig.preserveOriginalUnmodified
+                ? origDestPath
+                : tempFile.path;
+            await File(tempFile.path).copy(inputForBurn);
+            if (_timestampConfig.preserveOriginalUnmodified) {
+              originalPath = origDestPath;
+            }
+
+            _isProcessingOverlay = true;
+            notifyListeners();
+
+            final burnResult = await _overlayBurner.burnTimestampOverlay(
+              inputPath: inputForBurn,
+              outputPath: destPath,
+              config: _timestampConfig,
+              recordingStartWallClock: startedAt,
+              matchElapsedAtStartMillis: _matchElapsedAtStartMillis,
+            );
+
+            _isProcessingOverlay = false;
+
+            if (burnResult.burned && File(burnResult.outputPath).existsSync()) {
+              hasBurned = true;
+              finalFile = XFile(burnResult.outputPath);
+              estimatedFps = burnResult.estimatedFps;
+              frameCount = burnResult.frameCount;
+              droppedFrames = burnResult.droppedFrames;
+              if (burnResult.durationMillis > 0) {
+                finalDurationMs = burnResult.durationMillis;
+              }
+              final burnedBytes = await File(burnResult.outputPath).readAsBytes();
+              sizeBytes = burnedBytes.length;
+              hash = sha256.convert(burnedBytes).toString();
+            } else {
+              // Fallback to raw recording if native burn-in is unavailable
+              if (!File(destPath).existsSync()) {
+                await File(inputForBurn).copy(destPath);
+              }
+              finalFile = XFile(destPath);
+            }
+          } else {
+            await File(tempFile.path).copy(destPath);
+            finalFile = XFile(destPath);
+          }
+        } catch (_) {
+          _isProcessingOverlay = false;
+        }
       }
 
       _lastRecordedVideo = finalFile;
       _lastVideoSha256 = hash;
 
-      await _persistClipMetadata(RecordedRaceClip(
+      final fpsForNote = (estimatedFps != null && estimatedFps > 0) ? estimatedFps : 30.0;
+      final precisionNote = hasBurned
+          ? 'Timestamps burned per frame using video presentation timestamps (PTS) and monotonic clock. Effective temporal resolution ~${(1000.0 / fpsForNote).toStringAsFixed(1)} ms/frame at ${fpsForNote.toStringAsFixed(1)} fps.'
+          : 'Elapsed time recorded via monotonic clock. Raw video stream preserved without overlay burn-in.';
+
+      final clip = RecordedRaceClip(
         recordingId: recordingId,
         raceId: raceId,
         heatId: heatId,
         discipline: discipline,
         fileName: fileName,
         filePath: finalFile.path,
-        recordedAt: now,
-        durationMillis: durationMs,
+        recordedAt: startedAt,
+        durationMillis: finalDurationMs,
         fileSizeBytes: sizeBytes,
         sha256Hash: hash,
-      ));
+        originalUnmodifiedPath: originalPath,
+        originalSha256Hash: originalHash,
+        hasBurnedTimestampOverlay: hasBurned,
+        estimatedFps: estimatedFps,
+        frameCount: frameCount,
+        droppedFrames: droppedFrames,
+        matchId: _timestampConfig.matchId,
+        tournamentName: _timestampConfig.tournamentName,
+        cameraLabel: _timestampConfig.cameraLabel,
+        timingPrecisionNote: precisionNote,
+        timestampOverlayConfig: _timestampConfig.toJson(),
+      );
+      _lastRecordedClip = clip;
+      await _persistClipMetadata(clip);
 
       notifyListeners();
       return finalFile;
     } catch (e) {
       _isRecording = false;
+      _isProcessingOverlay = false;
       _recordingStartedAt = null;
       _errorMessage = 'Stop video recording error: $e';
       notifyListeners();
@@ -485,12 +723,97 @@ class LiveCameraService with ChangeNotifier {
     if (_controller == null || !_controller!.value.isInitialized) return null;
     try {
       final file = await _controller!.takePicture();
+      _lastCapturedPhoto = file;
+      notifyListeners();
       return file;
     } catch (e) {
       _errorMessage = 'Capture snapshot error: $e';
       notifyListeners();
       return null;
     }
+  }
+
+  /// Captures a full-resolution native photo with optional device orientation locking.
+  /// Does not perform any automatic cropping, preserving the full finish line area.
+  Future<XFile?> takePhoto({DeviceOrientation? orientation}) async {
+    if (_controller == null || !_controller!.value.isInitialized) return null;
+    try {
+      if (orientation != null) {
+        try {
+          await _controller!.lockCaptureOrientation(orientation);
+        } catch (_) {}
+      }
+      final file = await _controller!.takePicture();
+      if (orientation != null) {
+        try {
+          await _controller!.unlockCaptureOrientation();
+        } catch (_) {}
+      }
+      _lastCapturedPhoto = file;
+      notifyListeners();
+      return file;
+    } catch (e) {
+      _errorMessage = 'Photo capture error: $e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Clears the last captured photo (e.g. for retakes).
+  void clearLastCapturedPhoto() {
+    _lastCapturedPhoto = null;
+    notifyListeners();
+  }
+
+  /// Calculates the sensor preview aspect ratio without stretching or distortion.
+  /// In landscape: width / height (typically ~16:9 or ~4:3).
+  /// In portrait: height / width (typically ~9:16 or ~3:4).
+  double getPreviewAspectRatio({bool isLandscape = false}) {
+    if (_controller != null && _controller!.value.isInitialized) {
+      final previewSize = _controller!.value.previewSize;
+      if (previewSize != null && previewSize.height > 0 && previewSize.width > 0) {
+        return isLandscape
+            ? (previewSize.width / previewSize.height)
+            : (previewSize.height / previewSize.width);
+      }
+    }
+    return isLandscape ? (16.0 / 9.0) : (9.0 / 16.0);
+  }
+
+  /// Suspends camera preview on app pause to conserve resources and avoid memory leaks.
+  Future<void> pauseCamera() async {
+    if (_controller == null || !_controller!.value.isInitialized) return;
+    try {
+      await _controller!.pausePreview();
+    } catch (_) {}
+  }
+
+  /// Resumes camera preview on app resume.
+  Future<void> resumeCamera() async {
+    if (_controller == null || !_controller!.value.isInitialized) return;
+    try {
+      await _controller!.resumePreview();
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  void configureZoomForTesting({
+    required double minZoom,
+    required double maxZoom,
+    required List<double> availableZoomLevels,
+    double? currentZoom,
+  }) {
+    _minZoomLevel = minZoom;
+    _maxZoomLevel = maxZoom;
+    _availableZoomLevels = availableZoomLevels;
+    _currentZoomLevel = currentZoom ?? availableZoomLevels.first;
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void setLastCapturedPhotoForTesting(XFile? photo) {
+    _lastCapturedPhoto = photo;
+    notifyListeners();
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:truelap/core/auth/membership_repository.dart';
 import 'package:truelap/core/auth/tournament_rbac_models.dart';
 import 'package:truelap/core/models/device_registration_models.dart';
@@ -1096,30 +1097,277 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Switch Tournament'),
         content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: tournaments.map((t) {
-              final isSelected = t.id == _tournamentController.activeTournament?.id;
-              return ListTile(
-                leading: Icon(
-                  isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-                  color: TrueLapColors.cyanAccent,
-                ),
-                title: Text(t.name),
-                subtitle: Text('${t.venue} • ${t.events.length} Events'),
-                onTap: () async {
-                  Navigator.of(ctx).pop();
-                  await _handleSwitchTournament(t.id);
-                },
-              );
-            }).toList(),
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: tournaments.map((t) {
+                final isSelected = t.id == _tournamentController.activeTournament?.id;
+                return ListTile(
+                  leading: Icon(
+                    isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+                    color: t.isClosed ? Colors.amber : TrueLapColors.cyanAccent,
+                  ),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          t.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (t.isClosed)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: Colors.amber),
+                          ),
+                          child: const Text(
+                            'CLOSED',
+                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.amber),
+                          ),
+                        ),
+                    ],
+                  ),
+                  subtitle: Text(
+                    'ID: ${t.id} • PIN: ${t.sessionPin} • ${t.venue}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        key: Key('btn_tournament_qr_${t.id}'),
+                        icon: const Icon(Icons.qr_code_2, size: 20, color: TrueLapColors.cyanAccent),
+                        tooltip: 'Tournament Join QR Code',
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _showTournamentQrDialog(t);
+                        },
+                      ),
+                      IconButton(
+                        key: Key('btn_close_tournament_${t.id}'),
+                        icon: Icon(
+                          t.isClosed ? Icons.lock_open : Icons.archive_outlined,
+                          size: 20,
+                          color: t.isClosed ? TrueLapColors.emeraldVerified : Colors.amber,
+                        ),
+                        tooltip: t.isClosed ? 'Reopen Tournament' : 'Close Tournament',
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _confirmToggleCloseTournament(t);
+                        },
+                      ),
+                    ],
+                  ),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    await _handleSwitchTournament(t.id);
+                  },
+                );
+              }).toList(),
+            ),
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+          OutlinedButton.icon(
+            key: const Key('btn_dialog_scan_join'),
+            icon: const Icon(Icons.qr_code_scanner, size: 16),
+            label: const Text('Scan & Join'),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _openScanAndJoinTournament();
+            },
+          ),
+          ElevatedButton.icon(
+            key: const Key('btn_dialog_new_tournament'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.emeraldVerified,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('New Tournament'),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _openTournamentWizard();
+            },
+          ),
         ],
       ),
+    );
+  }
+
+  void _confirmToggleCloseTournament(Tournament t) {
+    final willClose = !t.isClosed;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(willClose ? 'Close Tournament?' : 'Reopen Tournament?'),
+        content: Text(
+          willClose
+              ? 'Mark "${t.name}" (ID: ${t.id}) as CLOSED? Results remain viewable and you can reopen it later.'
+              : 'Reopen "${t.name}" (ID: ${t.id}) for active race operations?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          ElevatedButton(
+            key: const Key('btn_confirm_close_tournament'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: willClose ? Colors.amber : TrueLapColors.emeraldVerified,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              if (willClose) {
+                await _tournamentController.closeTournament(t.id);
+              } else {
+                await _tournamentController.reopenTournament(t.id);
+              }
+              if (mounted) {
+                setState(() {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(willClose
+                        ? 'Tournament "${t.name}" closed.'
+                        : 'Tournament "${t.name}" reopened.'),
+                  ),
+                );
+              }
+            },
+            child: Text(willClose ? 'Close Tournament' : 'Reopen'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTournamentQrDialog(Tournament t) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.qr_code_2, color: TrueLapColors.cyanAccent),
+            const SizedBox(width: 8),
+            Expanded(child: Text(t.name, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: QrImageView(
+                key: const Key('tournament_join_qr_code'),
+                data: t.joinQrPayload,
+                version: QrVersions.auto,
+                size: 200,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              'Tournament ID: ${t.id}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 1.5),
+            ),
+            const SizedBox(height: 4),
+            SelectableText(
+              'Session PIN: ${t.sessionPin}',
+              style: const TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Officials can scan this QR code via Switch → Scan & Join. Once joined, assign their role in Members & Permissions.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+          ElevatedButton.icon(
+            key: const Key('btn_qr_open_members'),
+            icon: const Icon(Icons.manage_accounts, size: 16),
+            label: const Text('Assign Roles'),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => TournamentMembersScreen(
+                    tournament: t,
+                    rbacService: _rbacService,
+                    currentUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openScanAndJoinTournament() {
+    QrScannerDialog.show(
+      context,
+      tournamentJoinMode: true,
+      initialOperatorName: 'Official',
+      onTournamentJoined: (tid, pin, tName, operatorName) async {
+        final joined = await _tournamentController.joinTournamentByCode(
+          tournamentId: tid,
+          pin: pin,
+          tournamentName: tName,
+        );
+        if (!mounted) return;
+        if (joined == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Invalid Tournament ID or Session PIN.'),
+              backgroundColor: TrueLapColors.falseStartRed,
+            ),
+          );
+          return;
+        }
+        final joinUserId =
+            'joined_${operatorName.isEmpty ? "user" : operatorName.toLowerCase().replaceAll(RegExp(r"[^a-z0-9]+"), "_")}_${DateTime.now().millisecondsSinceEpoch}';
+        _rbacService.joinMemberViaQr(
+          tournamentId: joined.id,
+          userId: joinUserId,
+          displayName: operatorName.isEmpty ? 'Joined Official' : operatorName,
+          email: '$joinUserId@truelap.local',
+        );
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: TrueLapColors.emeraldVerified,
+            content: Text('Joined "${joined.name}" (${joined.id})! Awaiting role assignment.'),
+            action: SnackBarAction(
+              label: 'ASSIGN ROLES',
+              textColor: Colors.white,
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => TournamentMembersScreen(
+                      tournament: joined,
+                      rbacService: _rbacService,
+                      currentUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1222,6 +1470,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         break;
       case TrueLapNavDestination.switchTournament:
         _showSwitchTournamentDialog();
+        break;
+      case TrueLapNavDestination.closeTournament:
+        final activeTrn = _tournamentController.activeTournament;
+        if (activeTrn != null) {
+          _confirmToggleCloseTournament(activeTrn);
+        }
         break;
       case TrueLapNavDestination.participants:
         _openParticipantRepositoryScreen();

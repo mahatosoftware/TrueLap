@@ -6,30 +6,62 @@ import 'package:truelap/features/camera_evidence/live_camera_service.dart';
 
 class QrScannerDialog extends StatefulWidget {
   final Function(String pin, String role)? onSessionJoined;
+  final Function(String tournamentId, String pin, String? tournamentName, String operatorName)?
+      onTournamentJoined;
   final LiveCameraService? liveCameraService;
   final String? initialOperatorName;
+  final bool tournamentJoinMode;
+  final String? initialTournamentId;
+  final String? initialPin;
 
   const QrScannerDialog({
     super.key,
     this.onSessionJoined,
+    this.onTournamentJoined,
     this.liveCameraService,
     this.initialOperatorName,
+    this.tournamentJoinMode = false,
+    this.initialTournamentId,
+    this.initialPin,
   });
 
   static Future<void> show(
     BuildContext context, {
     Function(String pin, String role)? onSessionJoined,
+    Function(String tournamentId, String pin, String? tournamentName, String operatorName)?
+        onTournamentJoined,
     LiveCameraService? liveCameraService,
     String? initialOperatorName,
+    bool tournamentJoinMode = false,
+    String? initialTournamentId,
+    String? initialPin,
   }) {
     return showDialog(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => QrScannerDialog(
         onSessionJoined: onSessionJoined,
+        onTournamentJoined: onTournamentJoined,
         liveCameraService: liveCameraService,
         initialOperatorName: initialOperatorName,
+        tournamentJoinMode: tournamentJoinMode,
+        initialTournamentId: initialTournamentId,
+        initialPin: initialPin,
       ),
+    );
+  }
+
+  /// Parses a scanned `truelap://join?...` or `truelap://enroll?...` URI.
+  static ({String? tournamentId, String? pin, String? tournamentName}) decodeQrPayload(
+      String payload) {
+    final uri = Uri.tryParse(payload.trim());
+    if (uri == null) {
+      return (tournamentId: null, pin: null, tournamentName: null);
+    }
+    return (
+      tournamentId: uri.queryParameters['tournamentId']?.toUpperCase(),
+      pin: uri.queryParameters['pin'],
+      tournamentName: uri.queryParameters['name'],
     );
   }
 
@@ -40,16 +72,23 @@ class QrScannerDialog extends StatefulWidget {
 class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProviderStateMixin {
   late final LiveCameraService _liveCameraService;
   late final TextEditingController _pinController;
+  late final TextEditingController _tournamentIdController;
   late final TextEditingController _operatorController;
   late AnimationController _laserAnim;
   String _selectedRole = 'STARTER_DEVICE';
   final bool _isCameraActive = true;
   String? _detectedQrPayload;
+  String? _detectedTournamentName;
 
   @override
   void initState() {
     super.initState();
-    _pinController = TextEditingController(text: '482910');
+    _pinController = TextEditingController(
+      text: widget.initialPin ?? (widget.tournamentJoinMode ? '' : '482910'),
+    );
+    _tournamentIdController = TextEditingController(
+      text: widget.initialTournamentId ?? '',
+    );
     _operatorController = TextEditingController(text: widget.initialOperatorName ?? '');
     DeviceSessionRegistry.instance.getLocalDeviceIdentity();
     _liveCameraService = widget.liveCameraService ?? LiveCameraService();
@@ -70,6 +109,7 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
   void dispose() {
     _laserAnim.dispose();
     _pinController.dispose();
+    _tournamentIdController.dispose();
     _operatorController.dispose();
     _liveCameraService.removeListener(_onCameraUpdate);
     if (widget.liveCameraService == null) {
@@ -79,6 +119,31 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
   }
 
   void _simulateQrDetection() {
+    if (widget.tournamentJoinMode) {
+      final tid = _tournamentIdController.text.trim().isNotEmpty
+          ? _tournamentIdController.text.trim().toUpperCase()
+          : 'TRN7X9K';
+      final pin = _pinController.text.trim().isNotEmpty
+          ? _pinController.text.trim()
+          : '654321';
+      final payload = 'truelap://join?tournamentId=$tid&pin=$pin';
+      final decoded = QrScannerDialog.decodeQrPayload(payload);
+      setState(() {
+        _detectedQrPayload = payload;
+        _tournamentIdController.text = decoded.tournamentId ?? tid;
+        _pinController.text = decoded.pin ?? pin;
+        _detectedTournamentName = decoded.tournamentName;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Tournament QR Scanned! ID: ${decoded.tournamentId}, PIN: ${decoded.pin}'),
+          backgroundColor: TrueLapColors.emeraldVerified,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
     setState(() {
       _detectedQrPayload = 'truelap://enroll?pin=482910';
       _pinController.text = '482910';
@@ -95,6 +160,27 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
   void _submitJoin() {
     final pin = _pinController.text.trim();
     if (pin.isEmpty) return;
+
+    if (widget.tournamentJoinMode && widget.onTournamentJoined != null) {
+      final tid = _tournamentIdController.text.trim().toUpperCase();
+      if (tid.length != 7) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Enter a valid 7-character alphanumeric Tournament ID.'),
+            backgroundColor: TrueLapColors.falseStartRed,
+          ),
+        );
+        return;
+      }
+      Navigator.of(context).pop();
+      widget.onTournamentJoined!(
+        tid,
+        pin,
+        _detectedTournamentName,
+        _operatorController.text.trim(),
+      );
+      return;
+    }
 
     final identity = DeviceSessionRegistry.instance.cachedIdentity;
 
@@ -243,6 +329,24 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
                 ),
               ),
               const SizedBox(height: 16),
+
+              // Tournament ID (when joining a tournament via QR or ID+PIN)
+              if (widget.tournamentJoinMode) ...[
+                TextField(
+                  key: const Key('input_tournament_id'),
+                  controller: _tournamentIdController,
+                  textCapitalization: TextCapitalization.characters,
+                  maxLength: 7,
+                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 2),
+                  decoration: const InputDecoration(
+                    labelText: '7-Char Tournament ID (e.g. A7K9P2M)',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.emoji_events, color: TrueLapColors.cyanAccent),
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
 
               // PIN & Track Role Entry
               TextField(
