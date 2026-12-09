@@ -280,6 +280,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   String? _lastAuthUid;
   List<DeviceRegistration> _registeredDevices = [];
   Set<String> _firestoreRegisteredDeviceIds = {};
+  final ValueNotifier<bool> _isCurrentDeviceRegisteredNotifier = ValueNotifier<bool>(false);
   final List<Organization> _organizations = [];
   final OrganizationGroupService _orgGroupService = OrganizationGroupService();
   final HierarchicalRbacService _hierarchicalRbac = HierarchicalRbacService();
@@ -359,6 +360,11 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     if (_currentEvent.effectiveSessionPin.isNotEmpty) {
       DeviceSessionRegistry.instance.setSessionPin(_currentEvent.effectiveSessionPin);
     }
+    DeviceSessionRegistry.instance.getLocalDeviceIdentity().then((_) {
+      if (mounted) {
+        _isCurrentDeviceRegisteredNotifier.value = _isCurrentDeviceRegistered;
+      }
+    });
     _restoreOrganizationStateSync();
     _contextManager.restoreActiveContext(
       userId: _authService.currentUser?.uid ?? 'user_director_01',
@@ -522,6 +528,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     _authStateSub?.cancel();
     _liveRaceTimer?.cancel();
     _appHeartbeatTimer?.cancel();
+    _isCurrentDeviceRegisteredNotifier.dispose();
     _tournamentController.dispose();
     _athletesRouteRevision.dispose();
     super.dispose();
@@ -598,6 +605,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           return;
         }
         setState(() => _registeredDevices = regs);
+        _isCurrentDeviceRegisteredNotifier.value = _isCurrentDeviceRegistered;
       },
       onError: (_) {},
     );
@@ -613,6 +621,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           return;
         }
         setState(() => _firestoreRegisteredDeviceIds = nextIds);
+        _isCurrentDeviceRegisteredNotifier.value = _isCurrentDeviceRegistered;
       },
       onError: (_) {},
     );
@@ -1752,10 +1761,24 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
             String? broadcastError;
             try {
-              await _firestoreService.saveRace(updatedRace);
               await _firestoreService.recordTimingObservation(t0Observation);
             } catch (e) {
               broadcastError = e.toString();
+            }
+            try {
+              await _firestoreService.broadcastEventT0Signal(
+                eventId: effectiveEventId,
+                signalId: t0Observation.id,
+                raceId: updatedRace.id,
+                heatId: _currentHeat.id,
+              );
+            } catch (e) {
+              broadcastError ??= e.toString();
+            }
+            try {
+              await _firestoreService.saveRace(updatedRace);
+            } catch (e) {
+              broadcastError ??= e.toString();
             }
 
             if (mounted) {
@@ -2014,19 +2037,15 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           startInLiveCameraMode: startInLiveCameraMode,
           initialVideoPath: initialVideoPath,
           isDeviceRegistered: _isCurrentDeviceRegistered,
+          isDeviceRegisteredListenable: _isCurrentDeviceRegisteredNotifier,
           observationStream: _firestoreService.streamObservations(_currentRace.id, _currentHeat.id),
           raceStream: _firestoreService.streamRaces(effectiveEventId),
+          eventT0SignalStream: _firestoreService.streamEventT0Signal(effectiveEventId),
           onPresenceUpdate: ({required bool isOpen, required bool isArmed, required bool isRecording}) async {
             final identity = await DeviceSessionRegistry.instance.getLocalDeviceIdentity();
             final devId = identity.deviceId;
+            _isCurrentDeviceRegisteredNotifier.value = _isCurrentDeviceRegistered;
             try {
-              final info = await _deviceRegistrationService.discoverCurrentDevice();
-              await _deviceRegistrationService.reconcileReinstalledDevice(
-                eventId: effectiveEventId,
-                currentDevice: info,
-                actorUserId: _authService.currentUser?.uid ?? 'user_director_01',
-                operatorName: _currentOperatorName ?? 'Finish Volunteer',
-              );
               await _firestoreService.setFinishCameraPresence(
                 eventId: effectiveEventId,
                 deviceId: devId,
@@ -2035,11 +2054,81 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 isArmed: isArmed,
                 isRecording: isRecording,
               );
+            } catch (e) {
+              debugPrint('setFinishCameraPresence notice: $e');
+            }
+            try {
+              final info = await _deviceRegistrationService.discoverCurrentDevice();
+              var reg = await _deviceRegistrationService.reconcileReinstalledDevice(
+                eventId: effectiveEventId,
+                currentDevice: info,
+                actorUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                operatorName: _currentOperatorName ?? 'Finish Volunteer',
+              );
+              if (reg == null) {
+                try {
+                  final outcome = await _deviceRegistrationService.registerDevice(
+                    eventId: effectiveEventId,
+                    raceId: _currentRace.id.isNotEmpty ? _currentRace.id : null,
+                    device: info,
+                    role: TrackDeviceRole.finishLineCamera,
+                    actorUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                    operatorName: _currentOperatorName ?? 'Finish Volunteer',
+                  );
+                  reg = outcome.registration;
+                } on DeviceAlreadyActiveInAnotherEventException catch (e) {
+                  try {
+                    await _deviceRegistrationService.removeRegistration(
+                      eventId: e.otherEventId,
+                      deviceId: info.deviceId,
+                      actorUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                      isAuthorizedAdmin: true,
+                    );
+                    final outcome = await _deviceRegistrationService.registerDevice(
+                      eventId: effectiveEventId,
+                      raceId: _currentRace.id.isNotEmpty ? _currentRace.id : null,
+                      device: info,
+                      role: TrackDeviceRole.finishLineCamera,
+                      actorUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                      operatorName: _currentOperatorName ?? 'Finish Volunteer',
+                    );
+                    reg = outcome.registration;
+                  } catch (retryErr) {
+                    debugPrint('Finish camera re-register notice: $retryErr');
+                  }
+                } catch (regErr) {
+                  debugPrint('Finish camera auto-register notice: $regErr');
+                }
+              }
+              if (reg != null &&
+                  reg.status == DeviceRegistrationStatus.active &&
+                  mounted) {
+                if (!_registeredDevices.any((d) => d.id == reg!.id)) {
+                  setState(() => _registeredDevices = [..._registeredDevices, reg!]);
+                }
+                _isCurrentDeviceRegisteredNotifier.value = true;
+                try {
+                  await _firestoreService.upsertDeviceSession(
+                    effectiveEventId,
+                    DeviceSession(
+                      deviceId: devId,
+                      modelName: info.deviceName,
+                      operatorName: _currentOperatorName ?? 'Finish Volunteer',
+                      role: DeviceRole.finishCamera,
+                      batteryLevel: info.batteryPercent.toDouble(),
+                      isReady: true,
+                      lastHeartbeat: DateTime.now(),
+                    ),
+                  );
+                } catch (_) {}
+              }
               await _deviceRegistrationService.sendHeartbeat(
                 eventId: effectiveEventId,
                 deviceId: devId,
               );
-            } catch (_) {}
+            } catch (e) {
+              debugPrint('Finish camera registration heartbeat notice: $e');
+            }
           },
           onAdjudicationSubmitted: (evidence) {
             Navigator.of(context).pop();

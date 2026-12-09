@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:camera/camera.dart';
@@ -33,8 +34,10 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
   final bool startInLiveCameraMode;
   final Stream<List<TimingObservation>>? observationStream;
   final Stream<List<Race>>? raceStream;
+  final Stream<Map<String, dynamic>?>? eventT0SignalStream;
   final String? initialVideoPath;
   final bool isDeviceRegistered;
+  final ValueListenable<bool>? isDeviceRegisteredListenable;
   final Future<void> Function({required bool isOpen, required bool isArmed, required bool isRecording})? onPresenceUpdate;
 
   const FinishLineWorkspaceScreen({
@@ -49,8 +52,10 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
     this.startInLiveCameraMode = true,
     this.observationStream,
     this.raceStream,
+    this.eventT0SignalStream,
     this.initialVideoPath,
     this.isDeviceRegistered = true,
+    this.isDeviceRegisteredListenable,
     this.onPresenceUpdate,
   });
 
@@ -63,6 +68,21 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   late MotionPlaybackController _controller;
   late final LiveCameraService _liveCameraService;
   bool _isLiveCameraMode = false;
+  bool get _effectiveIsDeviceRegistered =>
+      widget.isDeviceRegisteredListenable?.value ?? widget.isDeviceRegistered;
+
+  void _onRegistrationChanged() {
+    if (!mounted) return;
+    if (_effectiveIsDeviceRegistered && _isLiveCameraMode && !_liveCameraService.isAutoArmed) {
+      _liveCameraService.setAutoArmed(true);
+      widget.onPresenceUpdate?.call(
+        isOpen: true,
+        isArmed: _liveCameraService.isAutoArmed,
+        isRecording: _liveCameraService.isRecording,
+      );
+    }
+    setState(() {});
+  }
   double _hairlineX = 0.52; // Normalized X coordinate of finish line in canvas
   SportFinishReferenceRule _selectedRule = SportFinishReferenceRule.athleticsTorsoPlane;
   bool _isSideBySideMode = false;
@@ -70,6 +90,8 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   final TextEditingController _windController = TextEditingController();
   StreamSubscription<List<TimingObservation>>? _observationSubscription;
   StreamSubscription<List<Race>>? _raceSubscription;
+  StreamSubscription<Map<String, dynamic>?>? _eventT0Subscription;
+  bool _hasReceivedInitialEventT0Snapshot = false;
   Timer? _recUiTimer;
   Timer? _presenceTimer;
   final Set<String> _seenT0Ids = {};
@@ -155,15 +177,16 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       ),
     );
     _liveCameraService.addListener(_onCameraUpdated);
+    widget.isDeviceRegisteredListenable?.addListener(_onRegistrationChanged);
     _liveCameraService.initialize();
     if (widget.startInLiveCameraMode && (widget.initialVideoPath == null || widget.initialVideoPath!.isEmpty)) {
       _isLiveCameraMode = true;
-      if (widget.isDeviceRegistered) {
+      if (_effectiveIsDeviceRegistered) {
         _liveCameraService.setAutoArmed(true);
       }
     }
 
-    if (widget.onPresenceUpdate != null && widget.isDeviceRegistered) {
+    if (widget.onPresenceUpdate != null) {
       widget.onPresenceUpdate!(
         isOpen: true,
         isArmed: _liveCameraService.isAutoArmed,
@@ -256,6 +279,30 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       );
     }
 
+    if (widget.eventT0SignalStream != null) {
+      _eventT0Subscription = widget.eventT0SignalStream!.listen(
+        (signal) {
+          final sigId = signal?['id'] as String?;
+          if (!_hasReceivedInitialEventT0Snapshot) {
+            _hasReceivedInitialEventT0Snapshot = true;
+            if (sigId != null && sigId.isNotEmpty) {
+              _seenT0Ids.add(sigId);
+            }
+            return;
+          }
+          if (sigId != null && sigId.isNotEmpty && !_seenT0Ids.contains(sigId)) {
+            _seenT0Ids.add(sigId);
+            _handleRemoteT0Signal('Start Gun T0');
+          }
+        },
+        onError: (e) {
+          if (mounted) {
+            setState(() => _broadcastStatusText = 'Event T0 Stream Error: $e');
+          }
+        },
+      );
+    }
+
     if (widget.initialVideoPath != null && widget.initialVideoPath!.isNotEmpty) {
       _loadRecordedVideo(widget.initialVideoPath!);
     }
@@ -298,6 +345,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.isDeviceRegisteredListenable?.removeListener(_onRegistrationChanged);
     _presenceTimer?.cancel();
     widget.onPresenceUpdate?.call(isOpen: false, isArmed: false, isRecording: false);
     try {
@@ -306,6 +354,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
     _recUiTimer?.cancel();
     _observationSubscription?.cancel();
     _raceSubscription?.cancel();
+    _eventT0Subscription?.cancel();
     _videoPlayerController?.removeListener(_onVideoTick);
     _videoPlayerController?.dispose();
     _liveCameraService.removeListener(_onCameraUpdated);
@@ -321,7 +370,21 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   }
 
   Future<void> _handleRemoteT0Signal(String sourceLabel) async {
-    if (!widget.isDeviceRegistered || !_liveCameraService.isAutoArmed || _liveCameraService.isRecording) return;
+    if (_liveCameraService.isRecording) return;
+    if (!_liveCameraService.isAutoArmed) {
+      if (mounted && _effectiveIsDeviceRegistered) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('T0 ($sourceLabel) received, but camera is disarmed. Tap ARM T0 to auto-record.'),
+            backgroundColor: TrueLapColors.amberWarning,
+          ),
+        );
+      }
+      return;
+    }
+    if (!_liveCameraService.isInitialized) {
+      await _liveCameraService.initialize();
+    }
     final window = _autoStopEnabled
         ? LiveCameraService.recommendedRecordWindowForDiscipline(widget.race.discipline)
         : null;
@@ -346,6 +409,20 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
         }
       },
     );
+    if (!_liveCameraService.isRecording) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _liveCameraService.errorMessage ??
+                  'Remote T0 Gun Received ($sourceLabel), but camera could not start recording.',
+            ),
+            backgroundColor: TrueLapColors.falseStartRed,
+          ),
+        );
+      }
+      return;
+    }
     _startRecUiTimer();
     if (mounted) {
       setState(() => _broadcastStatusText = 'Triggered by $sourceLabel');
@@ -1328,6 +1405,11 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                           ),
                           onPressed: () {
                             _liveCameraService.setAutoArmed(!_liveCameraService.isAutoArmed);
+                            widget.onPresenceUpdate?.call(
+                              isOpen: true,
+                              isArmed: _liveCameraService.isAutoArmed,
+                              isRecording: _liveCameraService.isRecording,
+                            );
                           },
                         ),
                         ElevatedButton.icon(

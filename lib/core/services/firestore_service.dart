@@ -821,6 +821,41 @@ class FirestoreService {
         .set(observation.toJson(), SetOptions(merge: true));
   }
 
+  /// Broadcasts a lightweight Start Gun T0 signal on `events/{eventId}` so any
+  /// armed Finish Line camera on the event receives T0 immediately regardless
+  /// of race/heat selection or prior race state.
+  Future<void> broadcastEventT0Signal({
+    required String eventId,
+    required String signalId,
+    required String raceId,
+    required String heatId,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null || eventId.isEmpty) return;
+    await firestore.collection('events').doc(eventId).set({
+      'id': eventId,
+      'lastT0Signal': {
+        'id': signalId,
+        'raceId': raceId,
+        'heatId': heatId,
+        'triggeredAt': DateTime.now().toIso8601String(),
+      },
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
+  Stream<Map<String, dynamic>?> streamEventT0Signal(String eventId) {
+    final firestore = _firestore;
+    if (firestore == null || eventId.isEmpty) return Stream.value(null);
+    return firestore.collection('events').doc(eventId).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      final raw = doc.data()!['lastT0Signal'];
+      if (raw is Map<String, dynamic>) return raw;
+      if (raw is Map) return Map<String, dynamic>.from(raw);
+      return null;
+    });
+  }
+
   // -------------------------------------------------------------
   // OFFICIAL RESULTS & AUDIT TRAILS
   // -------------------------------------------------------------

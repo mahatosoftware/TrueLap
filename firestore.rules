@@ -392,7 +392,9 @@ service cloud.firestore {
 
     function canHoldStarterRole(eventId, deviceId) {
       return !exists(/databases/$(database)/documents/events/$(eventId)/role_locks/starter) ||
-        get(/databases/$(database)/documents/events/$(eventId)/role_locks/starter).data.activeDeviceId == deviceId;
+        get(/databases/$(database)/documents/events/$(eventId)/role_locks/starter).data.activeDeviceId == deviceId ||
+        (existsAfter(/databases/$(database)/documents/events/$(eventId)/role_locks/starter) &&
+         getAfter(/databases/$(database)/documents/events/$(eventId)/role_locks/starter).data.activeDeviceId == deviceId);
     }
 
     function isValidDeviceRegistration(data, eventId, deviceId) {
@@ -576,25 +578,36 @@ service cloud.firestore {
         isRaceOfficial(raceId, ['raceJudge']);
     }
 
-    function canAccessEventForDeviceRegistration(eventId) {
-      return isPlatformAdmin() || (
-        tournamentExists(eventId) && (
-          isTournamentOwner(eventId) ||
-          hasActiveTournamentMembership(eventId) ||
-          isTournamentOrgOwnerOrAdmin(eventId) ||
-          (isTournamentOrgActiveMember(eventId) &&
-            (!('visibility' in getTournament(eventId)) || getTournament(eventId).visibility != 'private'))
-        )
-      ) || (
-        exists(/databases/$(database)/documents/events/$(eventId)) &&
+    function isPrivateTournament(eventId) {
+      return tournamentExists(eventId) &&
+        'visibility' in getTournament(eventId) &&
+        getTournament(eventId).visibility == 'private';
+    }
+
+    function isPrivateOrgEvent(eventId) {
+      return exists(/databases/$(database)/documents/events/$(eventId)) &&
+        'visibility' in get(/databases/$(database)/documents/events/$(eventId)).data &&
+        get(/databases/$(database)/documents/events/$(eventId)).data.visibility == 'private' &&
         'orgId' in get(/databases/$(database)/documents/events/$(eventId)).data &&
         get(/databases/$(database)/documents/events/$(eventId)).data.orgId is string &&
-        get(/databases/$(database)/documents/events/$(eventId)).data.orgId.size() > 0 && (
-          isOrgAdmin(get(/databases/$(database)/documents/events/$(eventId)).data.orgId) ||
-          (isOrgActiveMember(get(/databases/$(database)/documents/events/$(eventId)).data.orgId) &&
-            (!('visibility' in get(/databases/$(database)/documents/events/$(eventId)).data) ||
-             get(/databases/$(database)/documents/events/$(eventId)).data.visibility != 'private'))
+        get(/databases/$(database)/documents/events/$(eventId)).data.orgId.size() > 0;
+    }
+
+    function canAccessEventForDeviceRegistration(eventId) {
+      return isPlatformAdmin() || (
+        isPrivateTournament(eventId) && (
+          isTournamentOwner(eventId) ||
+          hasActiveTournamentMembership(eventId) ||
+          isTournamentOrgOwnerOrAdmin(eventId)
         )
+      ) || (
+        !isPrivateTournament(eventId) &&
+        isPrivateOrgEvent(eventId) &&
+        isOrgActiveMember(get(/databases/$(database)/documents/events/$(eventId)).data.orgId)
+      ) || (
+        !isPrivateTournament(eventId) &&
+        !isPrivateOrgEvent(eventId) &&
+        isAuthenticated()
       );
     }
 
