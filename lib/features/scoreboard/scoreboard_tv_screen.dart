@@ -11,6 +11,7 @@ class ScoreboardTvScreen extends StatelessWidget {
   final DisplayScreenMode screenMode;
   final bool isOfficial;
   final int elapsedMillis;
+  final Stream<List<OfficialResult>>? officialResultsStream;
 
   const ScoreboardTvScreen({
     super.key,
@@ -22,10 +23,42 @@ class ScoreboardTvScreen extends StatelessWidget {
     this.screenMode = DisplayScreenMode.heatResults,
     this.isOfficial = true,
     this.elapsedMillis = 0,
+    this.officialResultsStream,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (officialResultsStream == null) {
+      return _buildScaffold(context, rankings, isOfficial);
+    }
+    return StreamBuilder<List<OfficialResult>>(
+      stream: officialResultsStream,
+      builder: (context, snapshot) {
+        final remoteResults = snapshot.data ?? const <OfficialResult>[];
+        OfficialResult? matching;
+        if (remoteResults.isNotEmpty) {
+          final heatId = heat?.id;
+          matching = (heatId != null && heatId.isNotEmpty)
+              ? remoteResults.where((r) => r.heatId == heatId).firstOrNull
+              : null;
+          matching ??= remoteResults.last;
+        }
+        final effectiveRankings =
+            (matching != null && matching.rankings.isNotEmpty)
+                ? matching.rankings
+                : rankings;
+        final effectiveOfficial =
+            isOfficial || (matching != null && matching.isPublished);
+        return _buildScaffold(context, effectiveRankings, effectiveOfficial);
+      },
+    );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context,
+    List<RankedAthlete> effectiveRankings,
+    bool effectiveOfficial,
+  ) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isCompact = screenWidth < 700;
     final horizontalPadding = isCompact ? 16.0 : (screenWidth < 1000 ? 24.0 : 32.0);
@@ -40,7 +73,7 @@ class ScoreboardTvScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Top Header Bar
-              _buildTopHeader(context, screenWidth, isCompact),
+              _buildTopHeader(context, screenWidth, isCompact, effectiveOfficial),
               const SizedBox(height: 12),
 
               // Discipline & Category Title
@@ -49,7 +82,7 @@ class ScoreboardTvScreen extends StatelessWidget {
 
               // Screen Mode Content
               Expanded(
-                child: _buildScreenContent(context, isCompact),
+                child: _buildScreenContent(context, isCompact, effectiveRankings),
               ),
             ],
           ),
@@ -58,7 +91,12 @@ class ScoreboardTvScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildTopHeader(BuildContext context, double screenWidth, bool isCompact) {
+  Widget _buildTopHeader(
+    BuildContext context,
+    double screenWidth,
+    bool isCompact,
+    bool effectiveOfficial,
+  ) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -101,16 +139,16 @@ class ScoreboardTvScreen extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: isOfficial ? TrueLapColors.emeraldVerified.withValues(alpha: 0.2) : TrueLapColors.amberWarning.withValues(alpha: 0.2),
+              color: effectiveOfficial ? TrueLapColors.emeraldVerified.withValues(alpha: 0.2) : TrueLapColors.amberWarning.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: isOfficial ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning),
+              border: Border.all(color: effectiveOfficial ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning),
             ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                _getStatusBadgeText(screenWidth),
+                _getStatusBadgeText(screenWidth, effectiveOfficial),
                 style: TextStyle(
-                  color: isOfficial ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
+                  color: effectiveOfficial ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
                   fontWeight: FontWeight.w900,
                   fontSize: isCompact ? 11 : 13,
                   letterSpacing: 0.8,
@@ -123,7 +161,7 @@ class ScoreboardTvScreen extends StatelessWidget {
     );
   }
 
-  String _getStatusBadgeText(double screenWidth) {
+  String _getStatusBadgeText(double screenWidth, bool effectiveOfficial) {
     switch (screenMode) {
       case DisplayScreenMode.welcome:
         return 'OFFICIAL VENUE BROADCAST';
@@ -139,7 +177,7 @@ class ScoreboardTvScreen extends StatelessWidget {
       case DisplayScreenMode.heatResults:
       case DisplayScreenMode.consolidatedResults:
       default:
-        return isOfficial
+        return effectiveOfficial
             ? (screenWidth < 500 ? 'OFFICIAL' : 'OFFICIAL RESULT — APPROVED')
             : (screenWidth < 500 ? 'PROVISIONAL' : 'PROVISIONAL — UNDER REVIEW');
     }
@@ -175,7 +213,11 @@ class ScoreboardTvScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildScreenContent(BuildContext context, bool isCompact) {
+  Widget _buildScreenContent(
+    BuildContext context,
+    bool isCompact,
+    List<RankedAthlete> effectiveRankings,
+  ) {
     switch (screenMode) {
       case DisplayScreenMode.welcome:
         return _buildWelcomeView(isCompact);
@@ -191,7 +233,7 @@ class ScoreboardTvScreen extends StatelessWidget {
       case DisplayScreenMode.heatResults:
       case DisplayScreenMode.consolidatedResults:
       default:
-        return _buildRankingsTable(isCompact: isCompact);
+        return _buildRankingsTable(isCompact: isCompact, rows: effectiveRankings);
     }
   }
 
@@ -454,7 +496,12 @@ class ScoreboardTvScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildRankingsTable({required bool isCompact, bool showQualificationBadge = false}) {
+  Widget _buildRankingsTable({
+    required bool isCompact,
+    bool showQualificationBadge = false,
+    List<RankedAthlete>? rows,
+  }) {
+    final tableRows = rows ?? rankings;
     return LayoutBuilder(
       builder: (context, constraints) {
         final minTableWidth = constraints.maxWidth < 750 ? 750.0 : constraints.maxWidth;
@@ -486,10 +533,10 @@ class ScoreboardTvScreen extends StatelessWidget {
                 ),
                 Expanded(
                   child: ListView.separated(
-                    itemCount: rankings.length,
+                    itemCount: tableRows.length,
                     separatorBuilder: (_, _) => const Divider(color: Color(0xFF1E293B), height: 1),
                     itemBuilder: (context, index) {
-                      final athlete = rankings[index];
+                      final athlete = tableRows[index];
                       return _buildRankRow(athlete, index, showQualificationBadge);
                     },
                   ),

@@ -5,14 +5,17 @@ import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:truelap/core/auth/hierarchical_rbac_models.dart';
 import 'package:truelap/core/auth/membership_repository.dart';
 import 'package:truelap/core/auth/tournament_rbac_models.dart';
 import 'package:truelap/core/models/device_registration_models.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/models/tournament_models.dart';
+import 'package:truelap/core/services/active_context_manager.dart';
 import 'package:truelap/core/services/device_registration_service.dart';
 import 'package:truelap/core/services/firebase_auth_service.dart';
 import 'package:truelap/core/services/firestore_service.dart';
+import 'package:truelap/core/services/hierarchical_rbac_service.dart';
 import 'package:truelap/core/services/organization_group_service.dart';
 import 'package:truelap/core/services/tournament_race_control_service.dart';
 import 'package:truelap/core/services/tournament_rbac_service.dart';
@@ -31,12 +34,16 @@ import 'package:truelap/features/events/tournament_members_screen.dart';
 import 'package:truelap/features/events/tournament_setup_wizard_screen.dart';
 import 'package:truelap/features/fixtures/heat_generator.dart';
 import 'package:truelap/features/manual/operator_manual_screen.dart';
+import 'package:truelap/features/navigation/context_switcher_header.dart';
 import 'package:truelap/features/navigation/truelap_navigation_drawer.dart';
 import 'package:truelap/features/organization/create_organization_dialog.dart';
 import 'package:truelap/features/organization/join_organization_qr_dialog.dart';
+import 'package:truelap/features/organization/join_organization_screen.dart';
 import 'package:truelap/features/organization/members_and_access_screen.dart';
 import 'package:truelap/features/organization/organization_qr_dialog.dart';
 import 'package:truelap/features/photo_finish/finish_line_workspace_screen.dart';
+import 'package:truelap/features/race_control/my_responsibilities_screen.dart';
+import 'package:truelap/features/race_control/race_officials_screen.dart';
 import 'package:truelap/features/race_control/unified_race_control_views.dart';
 import 'package:truelap/features/scoreboard/scoreboard_tv_screen.dart';
 import 'package:truelap/features/starter/starter_screen.dart';
@@ -267,13 +274,25 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   StreamSubscription<List<Race>>? _racesSubscription;
   StreamSubscription<List<DeviceRegistration>>? _deviceRegSub;
   StreamSubscription<List<DeviceSession>>? _firestoreDeviceSub;
+  StreamSubscription<List<Tournament>>? _orgTournamentsSub;
+  StreamSubscription<Organization?>? _orgDocSub;
+  StreamSubscription<dynamic>? _authStateSub;
+  String? _lastAuthUid;
   List<DeviceRegistration> _registeredDevices = [];
   Set<String> _firestoreRegisteredDeviceIds = {};
   final List<Organization> _organizations = [];
   final OrganizationGroupService _orgGroupService = OrganizationGroupService();
+  final HierarchicalRbacService _hierarchicalRbac = HierarchicalRbacService();
+  late final ActiveContextManager _contextManager = ActiveContextManager(
+    rbacService: _hierarchicalRbac,
+    firestoreService: _firestoreService,
+  );
   String _activeOrgId = '';
-  String _orgSearchQuery = '';
-  final TextEditingController _joinOrgIdCtrl = TextEditingController();
+  bool _isResolvingInitialContext = false;
+  String? _contextNoticeMessage;
+  List<OrganizationJoinRequest> _userJoinRequests = [];
+  StreamSubscription<List<OrganizationJoinRequest>>? _userJoinReqSub;
+  final Set<String> _knownApprovedReqIds = {};
   Timer? _liveRaceTimer;
   Timer? _appHeartbeatTimer;
   DateTime? _raceStartedAt;
@@ -293,8 +312,38 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
     _authService = widget.authService ?? FirebaseAuthService();
     _firestoreService = FirestoreService();
-    _authService.authStateChanges.listen((_) {
-      if (mounted) setState(() {});
+    _lastAuthUid = _authService.currentUser?.uid;
+    _authStateSub = _authService.authStateChanges.listen((user) async {
+      if (!mounted) return;
+      final newUid = user?.uid;
+      final signedInChanged = newUid != null && newUid != _lastAuthUid;
+      _lastAuthUid = newUid;
+      if (newUid == null) {
+        await _deviceRegSub?.cancel();
+        await _firestoreDeviceSub?.cancel();
+        await _orgTournamentsSub?.cancel();
+        await _orgDocSub?.cancel();
+        await _userJoinReqSub?.cancel();
+        if (mounted) {
+          setState(() {
+            _registeredDevices = [];
+            _firestoreRegisteredDeviceIds = {};
+            _userJoinRequests = [];
+            _knownApprovedReqIds.clear();
+            _contextNoticeMessage = null;
+          });
+        }
+        return;
+      }
+      setState(() {});
+      if (signedInChanged) {
+        _subscribeUserJoinRequests(newUid);
+        await _restoreAndSelectLastUsedOrganization(newUid);
+        if (_activeOrgId.isNotEmpty) {
+          await _loadAndSubscribeOrgTournaments(_activeOrgId);
+        }
+        _subscribeDeviceRegistrations();
+      }
     });
 
     _currentEvent = widget.initialEvent ??
@@ -311,6 +360,14 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       DeviceSessionRegistry.instance.setSessionPin(_currentEvent.effectiveSessionPin);
     }
     _restoreOrganizationStateSync();
+    _contextManager.restoreActiveContext(
+      userId: _authService.currentUser?.uid ?? 'user_director_01',
+    );
+    if (_activeOrgId.isEmpty && _contextManager.activeOrganizationId.isNotEmpty) {
+      _activeOrgId = _contextManager.activeOrganizationId;
+      _currentEvent = _currentEvent.copyWith(orgId: _activeOrgId);
+      _showOrganizationOnboarding = false;
+    }
 
     final defaultRace = widget.initialRace ??
         (widget.initialRaces?.isNotEmpty == true
@@ -361,9 +418,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       participants: widget.initialParticipants,
     );
     _subscribeDeviceRegistrations();
-    _reconcileReinstalledDeviceIdentity();
     _appHeartbeatTimer = Timer.periodic(DeviceHeartbeatConfig.heartbeatInterval, (_) => _sendGlobalHeartbeat());
-    _sendGlobalHeartbeat();
 
     _cameraSyncEngine = MultiCameraSyncEngine();
     _cameraSyncEngine.registerCamera(const SynchronizedCameraStream(
@@ -390,30 +445,19 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       syncUncertaintyMillis: 1.2,
     ));
 
-    // Restore any existing persisted tournament state; DO NOT auto-upload mock fixtures to cloud
+    // Restore any existing persisted tournament/context state and fetch orgs concurrently; DO NOT auto-upload mock fixtures to cloud
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _tournamentController.restoreState();
+      final currentUid = _authService.currentUser?.uid;
+      _contextManager.restoreActiveContext(userId: currentUid ?? 'user_director_01');
+      await Future.wait<dynamic>([
+        _tournamentController.restoreState(),
+        _restoreAndSelectLastUsedOrganization(currentUid),
+      ]);
       if (_tournamentController.tournaments.isNotEmpty && mounted) {
         _syncFromTournamentController();
       }
-      final fetchedOrgs = await _firestoreService.fetchOrganizations();
-      if (fetchedOrgs.isNotEmpty && mounted) {
-        setState(() {
-          for (final org in fetchedOrgs) {
-            final idx = _organizations.indexWhere((o) => o.id == org.id);
-            if (idx >= 0) {
-              _organizations[idx] = org;
-            } else {
-              _organizations.add(org);
-            }
-          }
-          if (_activeOrgId.isEmpty && _currentEvent.orgId.isNotEmpty) {
-            _activeOrgId = _currentEvent.orgId;
-          }
-          if (_activeOrgId.isNotEmpty) {
-            _showOrganizationOnboarding = false;
-          }
-        });
+      if (_activeOrgId.isNotEmpty) {
+        await _loadAndSubscribeOrgTournaments(_activeOrgId);
       }
       _refreshRecordingDeviceEligibility();
     });
@@ -469,10 +513,13 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
   @override
   void dispose() {
-    _joinOrgIdCtrl.dispose();
     _racesSubscription?.cancel();
     _deviceRegSub?.cancel();
     _firestoreDeviceSub?.cancel();
+    _orgTournamentsSub?.cancel();
+    _orgDocSub?.cancel();
+    _userJoinReqSub?.cancel();
+    _authStateSub?.cancel();
     _liveRaceTimer?.cancel();
     _appHeartbeatTimer?.cancel();
     _tournamentController.dispose();
@@ -480,8 +527,18 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     super.dispose();
   }
 
+  bool get _canUseDeviceRegistrationBackend {
+    if (_currentEvent.id.isEmpty) return false;
+    if (_firestoreService.isFirebaseInitialized) {
+      if (_authService.currentUser == null) return false;
+      if (_currentEvent.orgId.isEmpty && _activeOrgId.isEmpty) return false;
+    }
+    return true;
+  }
+
   Future<void> _reconcileReinstalledDeviceIdentity() async {
-    final effectiveEventId = _currentEvent.id.isNotEmpty ? _currentEvent.id : 'evt_default_session';
+    if (!_canUseDeviceRegistrationBackend) return;
+    final effectiveEventId = _currentEvent.id;
     try {
       final info = await _deviceRegistrationService.discoverCurrentDevice();
       final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
@@ -498,7 +555,8 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   Future<void> _sendGlobalHeartbeat() async {
-    final effectiveEventId = _currentEvent.id.isNotEmpty ? _currentEvent.id : 'evt_default_session';
+    if (!_canUseDeviceRegistrationBackend || !_isCurrentDeviceRegistered) return;
+    final effectiveEventId = _currentEvent.id;
     try {
       final identity = await DeviceSessionRegistry.instance.getLocalDeviceIdentity();
       await _deviceRegistrationService.sendHeartbeat(
@@ -528,27 +586,33 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     _firestoreDeviceSub?.cancel();
     _registeredDevices = [];
     _firestoreRegisteredDeviceIds = {};
-    final effectiveEventId = _currentEvent.id.isNotEmpty ? _currentEvent.id : 'evt_default_session';
+    if (!_canUseDeviceRegistrationBackend) return;
+    final effectiveEventId = _currentEvent.id;
     DeviceSessionRegistry.instance.setActiveTournament(effectiveEventId);
     _reconcileReinstalledDeviceIdentity();
     _deviceRegSub = _deviceRegistrationService.streamRegistrations(effectiveEventId).listen(
       (regs) {
-        if (mounted) {
-          setState(() => _registeredDevices = regs);
+        if (!mounted) return;
+        if (regs.length == _registeredDevices.length &&
+            regs.every((r) => _registeredDevices.any((e) => e.id == r.id && e.status == r.status && e.role == r.role))) {
+          return;
         }
+        setState(() => _registeredDevices = regs);
       },
       onError: (_) {},
     );
     _firestoreDeviceSub = _firestoreService.streamDeviceSessions(effectiveEventId).listen(
       (sessions) {
-        if (mounted) {
-          setState(() {
-            _firestoreRegisteredDeviceIds = sessions
-                .where((s) => s.isReady)
-                .map((s) => s.deviceId)
-                .toSet();
-          });
+        if (!mounted) return;
+        final nextIds = sessions
+            .where((s) => s.isReady)
+            .map((s) => s.deviceId)
+            .toSet();
+        if (nextIds.length == _firestoreRegisteredDeviceIds.length &&
+            nextIds.containsAll(_firestoreRegisteredDeviceIds)) {
+          return;
         }
+        setState(() => _firestoreRegisteredDeviceIds = nextIds);
       },
       onError: (_) {},
     );
@@ -695,23 +759,47 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
   void _syncFromTournamentController() {
     final t = _tournamentController.activeTournament;
+    if (t == null) return;
     final ev = _tournamentController.activeEvent;
     final h = _tournamentController.activeHeat;
-    if (t == null || ev == null || h == null) return;
+
+    _contextManager.setActiveTournament(
+      t,
+      userId: _authService.currentUser?.uid ?? 'user_director_01',
+    );
 
     setState(() {
       _currentEvent = t.toDomainEvent();
       _races = t.events.map((e) => e.toDomainRace()).toList();
-      _currentRace = ev.toDomainRace(
-        state: h.status == 'COMPLETED' ? RaceLifecycleState.approved : RaceLifecycleState.ready,
-        activeHeatId: h.id,
-      );
-      _currentHeat = h;
-      _raceHeats[ev.id] = h;
       _eventParticipants = List<Participant>.from(t.participants);
-      final res = t.heatResults[h.id];
-      _currentRankings = res?.rankings ?? [];
-      _raceRankings[ev.id] = _currentRankings;
+      if (ev != null && h != null) {
+        final res = t.heatResults[h.id];
+        final raceState = (res != null && res.isPublished)
+            ? RaceLifecycleState.published
+            : (h.status == 'COMPLETED'
+                ? RaceLifecycleState.approved
+                : RaceLifecycleState.ready);
+        _currentRace = ev.toDomainRace(
+          state: raceState,
+          activeHeatId: h.id,
+        );
+        _currentHeat = h;
+        _raceHeats[ev.id] = h;
+        _currentRankings = res?.rankings ?? [];
+        _raceRankings[ev.id] = _currentRankings;
+      } else {
+        _currentRace = const Race(
+          id: '',
+          eventId: '',
+          sportType: 'ATHLETICS',
+          category: '',
+          discipline: '',
+          distanceMeters: 100,
+          state: RaceLifecycleState.ready,
+        );
+        _currentHeat = const Heat(id: '', raceId: '', heatNumber: 1, lanes: []);
+        _currentRankings = [];
+      }
       DeviceSessionRegistry.instance.setSessionPin(_currentEvent.effectiveSessionPin);
     });
     _subscribeDeviceRegistrations();
@@ -741,6 +829,27 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     return confirmed == true;
   }
 
+  Future<void> _syncActiveTournamentToOrganization(
+    String orgId,
+    String tournamentId,
+  ) async {
+    if (orgId.isEmpty || tournamentId.isEmpty) return;
+    final idx = _organizations.indexWhere((o) => o.id == orgId);
+    if (idx >= 0 && _organizations[idx].activeTournamentId != tournamentId) {
+      setState(() {
+        _organizations[idx] =
+            _organizations[idx].copyWith(activeTournamentId: tournamentId);
+      });
+      _persistOrganizationStateSync();
+    }
+    try {
+      await _firestoreService.updateOrganizationActiveTournament(
+        orgId,
+        tournamentId,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _handleSwitchTournament(String tournamentId) async {
     if (_tournamentController.activeSession?.isTimingActive == true) {
       if (!await _confirmSwitchIfTimingActive()) return;
@@ -748,6 +857,29 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     final future = _tournamentController.switchTournament(tournamentId, forceSwitch: true);
     _syncFromTournamentController();
     await future;
+    final activeTrn = _tournamentController.activeTournament;
+    if (activeTrn != null) {
+      _contextManager.setActiveTournament(
+        activeTrn,
+        userId: _authService.currentUser?.uid,
+      );
+    }
+    final orgId = activeTrn?.orgId ?? _activeOrgId;
+    await _syncActiveTournamentToOrganization(orgId, tournamentId);
+  }
+
+  Future<void> _reopenAndActivateTournament(Tournament t) async {
+    if (t.isClosed) {
+      await _tournamentController.reopenTournament(t.id);
+      final updated = _tournamentController.tournaments.firstWhere(
+        (item) => item.id == t.id,
+        orElse: () => t.copyWith(isClosed: false, clearClosedAt: true),
+      );
+      try {
+        await _firestoreService.saveTournament(updated);
+      } catch (_) {}
+    }
+    await _handleSwitchTournament(t.id);
   }
 
   Future<void> _handleSelectHeat(String eventId, String roundId, String heatId) async {
@@ -792,6 +924,18 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     );
     _syncFromTournamentController();
 
+    try {
+      await _firestoreService.publishOfficialResult(official);
+      final updatedTournament = _tournamentController.tournaments
+          .where((t) => t.id == session.tournamentId)
+          .firstOrNull;
+      if (updatedTournament != null) {
+        await _firestoreService.saveTournament(updatedTournament);
+      }
+    } catch (e) {
+      debugPrint('Official result Firestore sync notice: $e');
+    }
+
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -826,6 +970,156 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           backgroundColor: TrueLapColors.amberWarning,
         ),
       );
+    }
+  }
+
+  void _subscribeUserJoinRequests(String userId) {
+    _userJoinReqSub?.cancel();
+    if (userId.isEmpty || !_firestoreService.isFirebaseInitialized) return;
+    _userJoinReqSub =
+        _orgGroupService.streamUserJoinRequests(userId).listen((requests) async {
+      if (!mounted) return;
+      final newlyApproved = requests
+          .where((r) => r.isApproved && !_knownApprovedReqIds.contains(r.id))
+          .toList();
+      for (final r in requests.where((r) => r.isApproved)) {
+        _knownApprovedReqIds.add(r.id);
+      }
+      setState(() {
+        _userJoinRequests = requests;
+      });
+
+      if (newlyApproved.isNotEmpty) {
+        final approved = newlyApproved.first;
+        await _restoreAndSelectLastUsedOrganization(userId);
+        if (!mounted) return;
+        final approvedOrg = _organizations
+                .where((o) => o.id == approved.organizationId)
+                .firstOrNull ??
+            await _firestoreService.getOrganization(approved.organizationId);
+        if (!mounted) return;
+        final orgTitle = approved.organizationName.isNotEmpty
+            ? approved.organizationName
+            : (approvedOrg?.name ?? approved.organizationId);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: TrueLapColors.emeraldVerified,
+            duration: const Duration(seconds: 6),
+            content: Text('Organization Approved: $orgTitle'),
+            action: approvedOrg != null
+                ? SnackBarAction(
+                    label: 'Open Organization',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      _selectAndPersistOrganization(approvedOrg, saveRemote: false);
+                    },
+                  )
+                : null,
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> _restoreAndSelectLastUsedOrganization(String? userId) async {
+    if (userId != null && userId.isNotEmpty) {
+      _contextManager.restoreActiveContext(userId: userId);
+    }
+    if (_firestoreService.isFirebaseInitialized && mounted) {
+      setState(() => _isResolvingInitialContext = true);
+    }
+    try {
+      if (userId != null && userId.isNotEmpty) {
+        await _contextManager.syncFromRemoteUserProfile(userId);
+      }
+      final fetchedOrgs =
+          await _firestoreService.fetchOrganizations(userId: userId);
+      if (!mounted) return;
+
+      if (_firestoreService.isFirebaseInitialized && fetchedOrgs.isEmpty) {
+        // Case C or revoked membership: no accessible organizations
+        final hadPreviousOrg = _activeOrgId.isNotEmpty ||
+            _contextManager.activeOrganizationId.isNotEmpty;
+        _contextManager.clearActiveContext();
+        await _contextManager.persistToRemoteUserProfile(
+          organizationIds: const [],
+          clearOrganization: true,
+          clearTournament: true,
+        );
+        setState(() {
+          _organizations.clear();
+          _activeOrgId = '';
+          _currentEvent = _currentEvent.copyWith(orgId: '');
+          _showOrganizationOnboarding = true;
+          _showTournamentLobby = false;
+          _contextNoticeMessage = hadPreviousOrg
+              ? 'Your organization membership is no longer active. Please join or create an organization.'
+              : null;
+        });
+        _persistOrganizationStateSync();
+        return;
+      }
+
+      setState(() {
+        if (_firestoreService.isFirebaseInitialized) {
+          _organizations
+            ..clear()
+            ..addAll(fetchedOrgs);
+        } else {
+          for (final org in fetchedOrgs) {
+            final idx = _organizations.indexWhere((o) => o.id == org.id);
+            if (idx >= 0) {
+              _organizations[idx] = org;
+            } else {
+              _organizations.add(org);
+            }
+          }
+        }
+        if (_organizations.isNotEmpty) {
+          Organization? preferred;
+          final savedCtxOrgId = _contextManager.activeOrganizationId;
+          if (savedCtxOrgId.isNotEmpty) {
+            preferred =
+                _organizations.where((o) => o.id == savedCtxOrgId).firstOrNull;
+            if (preferred == null) {
+              _contextNoticeMessage =
+                  'Previous organization is no longer accessible.';
+            }
+          }
+          if (preferred == null && _activeOrgId.isNotEmpty) {
+            preferred =
+                _organizations.where((o) => o.id == _activeOrgId).firstOrNull;
+          }
+          preferred ??= _currentEvent.orgId.isNotEmpty
+              ? _organizations
+                  .where((o) => o.id == _currentEvent.orgId)
+                  .firstOrNull
+              : null;
+          preferred ??= _organizations.first;
+
+          _activeOrgId = preferred.id;
+          _currentEvent = _currentEvent.copyWith(orgId: preferred.id);
+          _showOrganizationOnboarding = false;
+          _contextManager.setActiveOrganization(
+            preferred,
+            userId: userId ?? 'user_director_01',
+            availableTournaments: _tournamentController.tournaments,
+          );
+          _contextManager.persistToRemoteUserProfile(
+            organizationIds: _organizations.map((o) => o.id).toList(),
+          );
+        } else if (_activeOrgId.isEmpty && _currentEvent.orgId.isNotEmpty) {
+          _activeOrgId = _currentEvent.orgId;
+          _showOrganizationOnboarding = false;
+        }
+      });
+      if (_activeOrgId.isNotEmpty) {
+        _persistOrganizationStateSync();
+      }
+    } finally {
+      if (mounted && _isResolvingInitialContext) {
+        setState(() => _isResolvingInitialContext = false);
+      }
     }
   }
 
@@ -866,6 +1160,17 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   Future<void> _selectAndPersistOrganization(Organization org, {bool saveRemote = true}) async {
+    final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+    if (_hierarchicalRbac.getOrgMember(org.id, currentUid) == null) {
+      if (org.createdBy == currentUid || org.adminIds.contains(currentUid) || org.adminIds.isEmpty) {
+        _hierarchicalRbac.registerOrganizationOwner(
+          organizationId: org.id,
+          userId: currentUid,
+          displayName: _currentOperatorName ?? 'Organization Owner',
+          email: _authService.currentUser?.email ?? 'owner@truelap.app',
+        );
+      }
+    }
     setState(() {
       final idx = _organizations.indexWhere((o) => o.id == org.id);
       if (idx >= 0) {
@@ -878,33 +1183,192 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       _showOrganizationOnboarding = false;
     });
     _persistOrganizationStateSync();
+    _contextManager.setActiveOrganization(
+      org,
+      userId: currentUid,
+      availableTournaments: _tournamentController.tournaments,
+    );
     if (saveRemote) {
       await _firestoreService.saveOrganization(org);
     }
+    await _loadAndSubscribeOrgTournaments(org.id);
+  }
+
+  Future<void> _loadAndSubscribeOrgTournaments(String orgId) async {
+    if (orgId.isEmpty) return;
+    final epoch = _contextManager.contextRequestEpoch;
+    final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+
+    Future<void> applyRemoteTournaments(List<Tournament> remoteList) async {
+      if (!mounted || epoch != _contextManager.contextRequestEpoch) return;
+      final accessible = remoteList.where((t) {
+        if (t.isDeleted) return false;
+        if (_hierarchicalRbac.getOrgMember(orgId, currentUid) != null) {
+          return _hierarchicalRbac.resolveTournamentRole(
+                tournamentId: t.id,
+                organizationId: orgId,
+                userId: currentUid,
+                isPrivate: t.isPrivate,
+                tournamentOwnerId: t.ownerId,
+              ) !=
+              null;
+        }
+        return !t.isPrivate;
+      }).toList();
+
+      if (accessible.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _selectedTabIndex = 0;
+            _drawerDestination = TrueLapNavDestination.tournamentDashboard;
+          });
+        }
+        return;
+      }
+      final activeInThisOrg = _tournamentController.activeTournament?.orgId == orgId &&
+          !(_tournamentController.activeTournament?.isArchived ?? true);
+      final userSavedTournamentId = _contextManager.lastTournamentByOrg[orgId] ??
+          _contextManager.activeTournamentId;
+      final orgSharedActiveId = _organizations
+              .where((o) => o.id == orgId)
+              .firstOrNull
+              ?.activeTournamentId ??
+          '';
+      final userSavedMatch = userSavedTournamentId.isNotEmpty
+          ? accessible
+              .where((r) => r.id == userSavedTournamentId && !r.isArchived)
+              .firstOrNull
+          : null;
+      final orgSharedMatch = orgSharedActiveId.isNotEmpty
+          ? accessible
+              .where((r) => r.id == orgSharedActiveId && !r.isArchived)
+              .firstOrNull
+          : null;
+      final preferredActive = userSavedMatch ??
+          orgSharedMatch ??
+          accessible.where((r) => !r.isArchived).firstOrNull;
+      final hadNoSavedTournament =
+          userSavedTournamentId.isEmpty && orgSharedActiveId.isEmpty;
+      final savedTournamentUnavailable =
+          userSavedTournamentId.isNotEmpty && userSavedMatch == null;
+
+      for (final t in accessible) {
+        await _tournamentController.upsertTournament(
+          t,
+          activateFirstHeat: !activeInThisOrg && t.id == preferredActive?.id,
+        );
+      }
+      if (!mounted || epoch != _contextManager.contextRequestEpoch) return;
+      if (hadNoSavedTournament || savedTournamentUnavailable) {
+        if (savedTournamentUnavailable) {
+          await _contextManager.persistToRemoteUserProfile(clearTournament: true);
+        }
+        setState(() {
+          _selectedTabIndex = 0;
+          _drawerDestination = TrueLapNavDestination.tournamentDashboard;
+        });
+        _syncFromTournamentController();
+        return;
+      }
+      if (preferredActive != null &&
+          (_tournamentController.activeTournament?.orgId != orgId ||
+              _tournamentController.activeTournament?.id != preferredActive.id)) {
+        await _tournamentController.switchTournament(preferredActive.id, forceSwitch: true);
+        _contextManager.setActiveTournament(preferredActive, userId: currentUid);
+      }
+      _syncFromTournamentController();
+    }
+
+    final initial = await _firestoreService.fetchTournamentsForOrganization(orgId);
+    await applyRemoteTournaments(initial);
+
+    await _orgTournamentsSub?.cancel();
+    await _orgDocSub?.cancel();
+    if (!mounted || epoch != _contextManager.contextRequestEpoch) return;
+    _orgTournamentsSub = _firestoreService
+        .streamTournamentsForOrganization(orgId)
+        .listen((remoteList) {
+      applyRemoteTournaments(remoteList);
+    });
+    _orgDocSub = _firestoreService.streamOrganization(orgId).listen((remoteOrg) async {
+      if (!mounted || remoteOrg == null || epoch != _contextManager.contextRequestEpoch) {
+        return;
+      }
+      final idx = _organizations.indexWhere((o) => o.id == remoteOrg.id);
+      if (idx >= 0) {
+        _organizations[idx] = remoteOrg;
+      } else {
+        _organizations.add(remoteOrg);
+      }
+      _persistOrganizationStateSync();
+      if (remoteOrg.activeTournamentId.isNotEmpty &&
+          _tournamentController.activeTournament?.id != remoteOrg.activeTournamentId &&
+          _tournamentController.tournaments.any((t) =>
+              t.id == remoteOrg.activeTournamentId &&
+              t.orgId == orgId &&
+              !t.isArchived)) {
+        await _tournamentController.switchTournament(
+          remoteOrg.activeTournamentId,
+          forceSwitch: true,
+        );
+        _syncFromTournamentController();
+      }
+    });
   }
 
   Future<bool> _joinOrganizationByPayloadOrCode(String rawPayloadOrCode) async {
-    final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
-    final result = await _orgGroupService.joinOrganization(
-      rawPayloadOrCode: rawPayloadOrCode,
-      userId: currentUid,
-      localOrganizations: _organizations,
-    );
-    if (result.organization != null && result.isJoined) {
-      await _selectAndPersistOrganization(result.organization!, saveRemote: true);
-    } else if (result.organization != null) {
-      setState(() {
-        final idx = _organizations.indexWhere((o) => o.id == result.organization!.id);
-        if (idx >= 0) _organizations[idx] = result.organization!;
-      });
-      _persistOrganizationStateSync();
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.message)),
+    final currentUser = _authService.currentUser;
+    final currentUid = currentUser?.uid ?? 'user_director_01';
+    final applicantName = _currentOperatorName ??
+        currentUser?.displayName ??
+        currentUser?.email?.split('@').first ??
+        '';
+    try {
+      final result = await _orgGroupService.joinOrganization(
+        rawPayloadOrCode: rawPayloadOrCode,
+        userId: currentUid,
+        localOrganizations: _organizations,
+        requireAdminApprovalForGeneralCode: true,
+        applicantName: applicantName,
+        applicantEmail: currentUser?.email ?? '',
+        applicantPhotoUrl: currentUser?.photoURL,
       );
+      if (result.organization != null && result.isJoined) {
+        await _selectAndPersistOrganization(result.organization!, saveRemote: false);
+        if (mounted) {
+          final hasOrgTournaments = _tournamentController.tournaments
+              .any((t) => t.orgId == result.organization!.id && !t.isArchived);
+          setState(() {
+            _selectedTabIndex = hasOrgTournaments ? 0 : 0;
+            _drawerDestination = TrueLapNavDestination.tournamentDashboard;
+          });
+        }
+      } else if (result.organization != null) {
+        setState(() {
+          final idx = _organizations.indexWhere((o) => o.id == result.organization!.id);
+          if (idx >= 0) _organizations[idx] = result.organization!;
+        });
+        _persistOrganizationStateSync();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result.message)),
+        );
+      }
+      return result.isJoined;
+    } catch (e) {
+      debugPrint('Join organization failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not join organization: $e'),
+            backgroundColor: TrueLapColors.falseStartRed,
+          ),
+        );
+      }
+      return false;
+    } finally {
     }
-    return result.isJoined;
   }
 
   String get _activeOrgName {
@@ -952,10 +1416,10 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                   name: name,
                 );
                 final updated = t.copyWith(categories: [...t.categories, newCat]);
+                Navigator.of(ctx).pop();
                 await _tournamentController.upsertTournament(updated);
                 _syncFromTournamentController();
                 await _syncToCloudFirestore(showNotification: false);
-                if (ctx.mounted) Navigator.of(ctx).pop();
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('Category "$name" added to ${t.name}.')),
@@ -1133,10 +1597,10 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                   categories: updatedCats,
                   events: [...t.events, newEvent],
                 );
+                Navigator.of(ctx).pop();
                 await _tournamentController.upsertTournament(updated, activateFirstHeat: t.events.isEmpty);
                 _syncFromTournamentController();
                 await _syncToCloudFirestore(showNotification: false);
-                if (ctx.mounted) Navigator.of(ctx).pop();
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('Event "$catName — $disc" added to ${t.name}.')),
@@ -1171,8 +1635,24 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         creatorName: _currentOperatorName ?? 'Tournament Director',
         creatorEmail: _authService.currentUser?.email ?? 'director@truelap.app',
       );
+      _hierarchicalRbac.registerTournamentOwner(
+        tournamentId: owned.id,
+        organizationId: owned.orgId,
+        creatorUserId: creatorId,
+        displayName: _currentOperatorName ?? 'Tournament Owner',
+        email: _authService.currentUser?.email ?? 'owner@truelap.app',
+      );
       await _tournamentController.upsertTournament(owned, activateFirstHeat: true);
+      if (owned.orgId.isNotEmpty && owned.orgId != _activeOrgId) {
+        final targetOrg = _organizations.where((o) => o.id == owned.orgId).firstOrNull;
+        if (targetOrg != null) {
+          await _selectAndPersistOrganization(targetOrg, saveRemote: true);
+        } else {
+          setState(() => _activeOrgId = owned.orgId);
+        }
+      }
       _syncFromTournamentController();
+      await _syncActiveTournamentToOrganization(owned.orgId, owned.id);
       await _syncToCloudFirestore(showNotification: false);
       setState(() {
         _showTournamentLobby = false;
@@ -1350,6 +1830,17 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         }
       }
 
+      // 1b. Save Active Tournament Document (so other users in the org receive it)
+      final activeTrn = _tournamentController.activeTournament;
+      if (activeTrn != null && activeTrn.name.trim().isNotEmpty) {
+        try {
+          await _firestoreService.saveTournament(activeTrn);
+          syncedCount++;
+        } catch (trnErr) {
+          debugPrint('Tournament sync notice: $trnErr');
+        }
+      }
+
       // 2. Save Active Event
       await _firestoreService.saveEvent(_currentEvent);
       syncedCount++;
@@ -1463,9 +1954,9 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       (d) => d.id == localId && d.role.toUpperCase().contains('CAMERA'),
     );
 
-    if (!isCameraRole) {
+    if (!isCameraRole && _canUseDeviceRegistrationBackend) {
       try {
-        final regs = await DeviceRegistrationService().fetchRegistrations(_currentEvent.id);
+        final regs = await _deviceRegistrationService.fetchRegistrations(_currentEvent.id);
         isCameraRole = regs.any(
           (r) => r.deviceId == localId && r.role == TrackDeviceRole.finishLineCamera && r.status.isOccupyingRole,
         );
@@ -1489,9 +1980,18 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         builder: (_) => DeviceHubScreen(
           sessionPin: _currentEvent.effectiveSessionPin,
           eventId: effectiveEventId,
+          raceId: _currentRace.id.isNotEmpty ? _currentRace.id : null,
           firestoreService: _firestoreService,
           registrationService: _deviceRegistrationService,
           currentUserName: _currentOperatorName,
+          currentUserId: _authService.currentUser?.uid ?? 'user_director_01',
+          isAuthorizedAdmin: _activeOrgId.isEmpty ||
+              _hierarchicalRbac.evaluatePermission(
+                userId: _authService.currentUser?.uid ?? 'user_director_01',
+                organizationId: _activeOrgId,
+                tournamentId: _tournamentController.activeTournament?.id,
+                permission: HierarchicalPermissions.orgCreateTournament,
+              ),
           onProceedToStarter: () {
             Navigator.of(context).pop();
             _openStarterConsole();
@@ -1584,6 +2084,11 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   void _openScoreboard() {
+    final activeTrn = _tournamentController.activeTournament;
+    final hasHeatResult = activeTrn?.heatResults.containsKey(_currentHeat.id) == true;
+    final isOfficial = _currentRace.state == RaceLifecycleState.approved ||
+        _currentRace.state == RaceLifecycleState.published ||
+        hasHeatResult;
     Navigator.of(context).push(
       MaterialBarPageRoute(
         builder: (_) => ScoreboardTvScreen(
@@ -1591,8 +2096,11 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           race: _currentRace,
           heat: _currentHeat,
           rankings: _currentRankings,
-          isOfficial: _currentRace.state == RaceLifecycleState.approved,
+          isOfficial: isOfficial,
           elapsedMillis: _liveRaceElapsedMillis,
+          officialResultsStream: _currentRace.id.isNotEmpty
+              ? _firestoreService.streamOfficialResults(_currentRace.id)
+              : null,
         ),
       ),
     );
@@ -1803,7 +2311,10 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
               icon: const Icon(Icons.add, size: 16),
               label: const Text('Create Organization'),
               onPressed: () async {
-                final created = await showCreateOrganizationDialog(ctx);
+                final created = await showCreateOrganizationDialog(
+                  ctx,
+                  creatorUserId: _authService.currentUser?.uid ?? 'user_director_01',
+                );
                 if (created != null) {
                   setDialogState(() {
                     if (_organizations.every((o) => o.id != created.id)) {
@@ -1992,6 +2503,13 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
               } else {
                 await _tournamentController.reopenTournament(t.id);
               }
+              final updated = _tournamentController.tournaments.firstWhere(
+                (item) => item.id == t.id,
+                orElse: () => t.copyWith(isClosed: willClose),
+              );
+              try {
+                await _firestoreService.saveTournament(updated);
+              } catch (_) {}
               if (mounted) {
                 setState(() {});
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -2215,6 +2733,46 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     setState(() => _drawerDestination = dest);
 
     switch (dest) {
+      case TrueLapNavDestination.myResponsibilities:
+        final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => MyResponsibilitiesScreen(
+              currentUserId: currentUid,
+              rbacService: _hierarchicalRbac,
+              tournaments: _tournamentController.tournaments,
+              onOpenTournament: (t) async {
+                Navigator.of(context).pop();
+                await _handleSwitchTournament(t.id);
+                setState(() => _selectedTabIndex = 0);
+              },
+              onOpenAssignment: (assignment) async {
+                Navigator.of(context).pop();
+                await _handleSwitchTournament(assignment.tournamentId);
+                if (!mounted) return;
+                switch (assignment.role) {
+                  case RaceRole.starter:
+                    _openStarterConsole();
+                    break;
+                  case RaceRole.finishLineRecorder:
+                    _openPhotoFinish();
+                    break;
+                  case RaceRole.lapRecorder:
+                  case RaceRole.raceOperator:
+                    setState(() => _selectedTabIndex = 1);
+                    break;
+                  case RaceRole.raceJudge:
+                    setState(() => _selectedTabIndex = 2);
+                    break;
+                  case RaceRole.raceViewer:
+                    _openScoreboard();
+                    break;
+                }
+              },
+            ),
+          ),
+        );
+        break;
       case TrueLapNavDestination.tournamentDashboard:
       case TrueLapNavDestination.categoriesEvents:
       case TrueLapNavDestination.raceSchedule:
@@ -2273,13 +2831,29 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         _showEditCompetitionDialog();
         break;
       case TrueLapNavDestination.userRoleManagement:
+        final activeOrg = _organizations
+            .where((o) => o.id == (_activeOrgId.isNotEmpty ? _activeOrgId : _currentEvent.orgId))
+            .firstOrNull;
+        final targetOrgId = activeOrg?.id ?? (_activeOrgId.isNotEmpty ? _activeOrgId : _currentEvent.orgId);
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MembersAndAccessScreen(
-              organizationId: _currentEvent.orgId,
-              organizationName: _currentEvent.name,
+              organizationId: targetOrgId,
+              organizationName: activeOrg?.name ?? (_activeOrgName.isNotEmpty ? _activeOrgName : _currentEvent.name),
               currentUserId: _authService.currentUser?.uid ?? 'user_director_01',
               membershipRepository: MembershipRepository(),
+              organization: activeOrg,
+              groupService: _orgGroupService,
+              organizationStream: targetOrgId.isNotEmpty
+                  ? _firestoreService.streamOrganization(targetOrgId)
+                  : null,
+              onOrganizationUpdated: (updated) {
+                setState(() {
+                  final idx = _organizations.indexWhere((o) => o.id == updated.id);
+                  if (idx >= 0) _organizations[idx] = updated;
+                });
+                _persistOrganizationStateSync();
+              },
             ),
           ),
         );
@@ -2319,10 +2893,9 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 : role == 'PUBLIC_SCOREBOARD'
                     ? TrackDeviceRole.scoreboard
                     : TrackDeviceRole.chiefJudgeTablet;
-        final regService = DeviceRegistrationService();
-        final discovered = await regService.discoverCurrentDevice();
+        final discovered = await _deviceRegistrationService.discoverCurrentDevice();
         try {
-          await regService.registerDevice(
+          await _deviceRegistrationService.registerDevice(
             eventId: _currentEvent.id,
             raceId: _currentRace.id,
             device: discovered,
@@ -2455,176 +3028,62 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
   }
 
   Widget _buildOrganizationOnboardingLobby(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardColor = isDark ? TrueLapColors.darkSurface : theme.colorScheme.surface;
-    final borderColor = isDark ? TrueLapColors.cardBorder : theme.dividerColor;
-    final q = _orgSearchQuery.trim().toLowerCase();
-    final filteredOrgs = q.isEmpty
-        ? _organizations
-        : _organizations.where((org) {
-            return org.name.toLowerCase().contains(q) ||
-                org.type.toLowerCase().contains(q) ||
-                org.address.toLowerCase().contains(q) ||
-                org.id.toLowerCase().contains(q) ||
-                org.effectiveJoinCode.toLowerCase().contains(q);
-          }).toList();
-
-    return Scaffold(
-      key: const Key('screen_organization_onboarding'),
-      backgroundColor: isDark ? TrueLapColors.darkBackground : theme.scaffoldBackgroundColor,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Icon(Icons.business_outlined, size: 52, color: TrueLapColors.cyanAccent),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Join or Create Organization',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Championships and tournaments belong to an organization. Join an existing organization or create a new one to set your default workspace.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
-                    ),
-                    const SizedBox(height: 20),
-                    TextField(
-                      key: const Key('field_search_organizations'),
-                      decoration: InputDecoration(
-                        labelText: 'Search Organizations',
-                        hintText: 'Search by name, type, city, ID, or code...',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _orgSearchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () => setState(() => _orgSearchQuery = ''),
-                              )
-                            : null,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (val) => setState(() => _orgSearchQuery = val),
-                    ),
-                    const SizedBox(height: 12),
-                    if (filteredOrgs.isNotEmpty) ...[
-                      const Text(
-                        'Available Organizations',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
-                      ...filteredOrgs.map((org) => Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              leading: const Icon(Icons.business, color: TrueLapColors.cyanAccent),
-                              title: Text(org.name),
-                              subtitle: Text(
-                                '${org.type}${org.address.isNotEmpty ? ' • ${org.address}' : ''} • Code: ${org.effectiveJoinCode}',
-                              ),
-                              trailing: ElevatedButton(
-                                onPressed: () => _selectAndPersistOrganization(org, saveRemote: false),
-                                child: const Text('Join'),
-                              ),
-                            ),
-                          )),
-                      const SizedBox(height: 12),
-                    ] else if (_orgSearchQuery.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'No matching organizations found for "$_orgSearchQuery".',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const Key('field_join_org_id'),
-                            controller: _joinOrgIdCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Organization ID or Join Code',
-                              hintText: 'Enter Org ID or 7-char Code',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 54,
-                          child: OutlinedButton(
-                            key: const Key('btn_join_org_by_id'),
-                            onPressed: () async {
-                              final raw = _joinOrgIdCtrl.text.trim();
-                              if (raw.isEmpty) return;
-                              await _joinOrganizationByPayloadOrCode(raw);
-                            },
-                            child: const Text('Join'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const Key('btn_onboarding_scan_org_qr'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      icon: const Icon(Icons.qr_code_scanner, color: TrueLapColors.cyanAccent),
-                      label: const Text('Scan / Join Organization via QR'),
-                      onPressed: () async {
-                        final payload = await JoinOrganizationQrDialog.show(context);
-                        if (payload != null && payload.isNotEmpty) {
-                          await _joinOrganizationByPayloadOrCode(payload);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      key: const Key('btn_onboarding_create_org'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: TrueLapColors.emeraldVerified,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                      icon: const Icon(Icons.add_business_outlined),
-                      label: const Text('Create New Organization', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                      onPressed: () async {
-                        final created = await showCreateOrganizationDialog(context);
-                        if (created != null) {
-                          await _selectAndPersistOrganization(created);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    final currentUser = _authService.currentUser;
+    final uid = currentUser?.uid ?? 'user_director_01';
+    return JoinOrganizationScreen(
+      currentUserId: uid,
+      currentUserName: _currentOperatorName ??
+          currentUser?.displayName ??
+          currentUser?.email?.split('@').first ??
+          '',
+      currentUserEmail: currentUser?.email ?? '',
+      currentUserPhotoUrl: currentUser?.photoURL,
+      knownOrganizations: _organizations,
+      userJoinRequests: _userJoinRequests,
+      groupService: _orgGroupService,
+      firestoreService: _firestoreService,
+      noticeMessage: _contextNoticeMessage,
+      onOpenOrganization: (org) async {
+        _contextNoticeMessage = null;
+        await _selectAndPersistOrganization(org, saveRemote: false);
+      },
+      onJoinByCodeOrQr: _joinOrganizationByPayloadOrCode,
+      onCreateOrganization: (_) async {
+        final created = await showCreateOrganizationDialog(
+          context,
+          creatorUserId: uid,
+        );
+        if (created != null) {
+          _contextNoticeMessage = null;
+          await _selectAndPersistOrganization(created);
+        }
+      },
+      onSignOut: widget.onSignOut,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isResolvingInitialContext) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? TrueLapColors.darkBackground
+            : Theme.of(context).scaffoldBackgroundColor,
+        body: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text(
+                'Restoring your organization & tournament...',
+                style: TextStyle(color: TrueLapColors.textMuted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (_showOrganizationOnboarding) {
       return _buildOrganizationOnboardingLobby(context);
     }
@@ -2665,8 +3124,51 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       onSelect: (dest) => _handleDrawerSelection(dest, isModalDrawer: !isDesktop),
     );
 
+    final nextAssignments = _hierarchicalRbac.getMyResponsibilities(currentUid);
+    final nextAssignment = nextAssignments.isNotEmpty ? nextAssignments.first : null;
+
     final workspaceContent = Column(
       children: [
+        if (_organizations.isNotEmpty || _tournamentController.tournaments.isNotEmpty)
+          CompactContextSwitcherBar(
+            contextManager: _contextManager,
+            organizations: _organizations,
+            tournaments: _tournamentController.tournaments,
+            onSelectOrganization: (org) async {
+              await _selectAndPersistOrganization(org, saveRemote: false);
+              final orgTournaments = _tournamentController.tournaments
+                  .where((t) => t.orgId == org.id && !t.isClosed && !t.isDeleted)
+                  .toList();
+              if (orgTournaments.isNotEmpty) {
+                final preferred = org.activeTournamentId.isNotEmpty
+                    ? orgTournaments.where((t) => t.id == org.activeTournamentId).firstOrNull
+                    : null;
+                await _handleSwitchTournament((preferred ?? orgTournaments.first).id);
+              } else {
+                setState(() => _selectedTabIndex = 0);
+              }
+            },
+            onSelectTournament: (t) async {
+              await _handleSwitchTournament(t.id);
+            },
+            onReopenAndActivateTournament: _reopenAndActivateTournament,
+            onCreateOrganization: () async {
+              final created = await showCreateOrganizationDialog(
+                context,
+                creatorUserId: currentUid,
+              );
+              if (created != null) {
+                await _selectAndPersistOrganization(created);
+              }
+            },
+            onJoinOrganization: () async {
+              final payload = await JoinOrganizationQrDialog.show(context);
+              if (payload != null && payload.isNotEmpty) {
+                await _joinOrganizationByPayloadOrCode(payload);
+              }
+            },
+            onCreateTournament: _openTournamentWizard,
+          ),
         if (_selectedTabIndex != 0)
           TournamentContextHeader(
             controller: _tournamentController,
@@ -2683,7 +3185,51 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 onCreateTournamentWizard: _openTournamentWizard,
                 activeOrgId: _activeOrgId,
                 activeOrgName: _activeOrgName,
+                pendingJoinCount: _organizations
+                        .where((o) => o.id == _activeOrgId)
+                        .firstOrNull
+                        ?.pendingMemberIds
+                        .length ??
+                    0,
+                onOpenMembersAndAccess: () => _handleDrawerSelection(
+                  TrueLapNavDestination.userRoleManagement,
+                  isModalDrawer: false,
+                ),
                 onSwitchOrganization: _showOrganizationsDialog,
+                onSelectTournament: (t) => _handleSwitchTournament(t.id),
+                onReopenAndActivateTournament: _reopenAndActivateTournament,
+                onToggleCloseTournament: _confirmToggleCloseTournament,
+                canCreateTournament: _activeOrgId.isEmpty ||
+                    _hierarchicalRbac.getOrgMember(_activeOrgId, currentUid) == null ||
+                    _hierarchicalRbac.evaluatePermission(
+                      userId: currentUid,
+                      organizationId: _activeOrgId,
+                      permission: HierarchicalPermissions.orgCreateTournament,
+                    ),
+                roleLabelForTournament: (t) {
+                  final tRole = _hierarchicalRbac.resolveTournamentRole(
+                    tournamentId: t.id,
+                    organizationId: t.orgId,
+                    userId: currentUid,
+                    isPrivate: t.isPrivate,
+                    tournamentOwnerId: t.ownerId,
+                  );
+                  return tRole != null
+                      ? HierarchicalPermissions.tournamentRoleDisplayName(tRole)
+                      : 'Viewer';
+                },
+                nextAssignment: nextAssignment,
+                onOpenNextAssignment: (assignment) async {
+                  await _handleSwitchTournament(assignment.tournamentId);
+                  if (!mounted) return;
+                  if (assignment.role == RaceRole.starter) {
+                    _openStarterConsole();
+                  } else if (assignment.role == RaceRole.finishLineRecorder) {
+                    _openPhotoFinish();
+                  } else {
+                    setState(() => _selectedTabIndex = 1);
+                  }
+                },
                 onAddCategory: _showAddCategoryToTournamentDialog,
                 onAddEvent: _showAddEventToTournamentDialog,
                 onAddPlayers: (t) async {
@@ -2691,6 +3237,53 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                     await _handleSwitchTournament(t.id);
                   }
                   _openParticipantRepositoryScreen();
+                },
+                onOpenRaceOfficials: (t, ev) {
+                  final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+                  if (_hierarchicalRbac.getOrgMember(t.orgId, currentUid) == null) {
+                    _hierarchicalRbac.registerOrganizationOwner(
+                      organizationId: t.orgId,
+                      userId: currentUid,
+                      displayName: _currentOperatorName ?? 'Organization Owner',
+                      email: _authService.currentUser?.email ?? 'owner@truelap.app',
+                    );
+                  }
+                  if (_hierarchicalRbac.resolveTournamentRole(
+                        tournamentId: t.id,
+                        organizationId: t.orgId,
+                        userId: currentUid,
+                      ) ==
+                      null) {
+                    _hierarchicalRbac.registerTournamentOwner(
+                      tournamentId: t.id,
+                      organizationId: t.orgId,
+                      creatorUserId: currentUid,
+                      displayName: _currentOperatorName ?? 'Tournament Owner',
+                      email: _authService.currentUser?.email ?? 'owner@truelap.app',
+                    );
+                  }
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => RaceOfficialsScreen(
+                        tournament: t,
+                        raceEvent: ev,
+                        rbacService: _hierarchicalRbac,
+                        currentUserId: currentUid,
+                      ),
+                    ),
+                  );
+                },
+                onOpenBulkOfficials: (t) {
+                  final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => BulkRaceOfficialsScreen(
+                        tournament: t,
+                        rbacService: _hierarchicalRbac,
+                        currentUserId: currentUid,
+                      ),
+                    ),
+                  );
                 },
                 onOpenHeatInRaceControl: (tId, eId, rId, hId) async {
                   if (!await _confirmSwitchIfTimingActive()) return;
@@ -2724,6 +3317,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 onApproveResults: _approveCurrentHeatResults,
                 onNextRace: _handleNextRace,
                 onEditLanes: _showEditCompetitionDialog,
+                onOpenScoreboardTv: _openScoreboard,
                 onOpenTournaments: () => setState(() {
                   _selectedTabIndex = 0;
                   _drawerDestination = TrueLapNavDestination.tournamentDashboard;

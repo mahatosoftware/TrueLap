@@ -110,6 +110,7 @@ class Organization {
   final String type;
   final String? logoUrl;
   final String address;
+  final String description;
   final DateTime createdAt;
   final String joinCode;
   final List<String> memberIds;
@@ -118,6 +119,10 @@ class Organization {
   final List<String> oneTimeCodes;
   final String createdBy;
   final bool isPendingDelete;
+  final String contactInfo;
+  final String status;
+  final String activeTournamentId;
+  final bool allowReapplyAfterRejection;
 
   const Organization({
     required this.id,
@@ -125,6 +130,7 @@ class Organization {
     required this.type,
     this.logoUrl,
     required this.address,
+    this.description = '',
     required this.createdAt,
     this.joinCode = '',
     this.memberIds = const [],
@@ -133,6 +139,10 @@ class Organization {
     this.oneTimeCodes = const [],
     this.createdBy = '',
     this.isPendingDelete = false,
+    this.contactInfo = '',
+    this.status = 'active',
+    this.activeTournamentId = '',
+    this.allowReapplyAfterRejection = true,
   });
 
   String get effectiveJoinCode =>
@@ -147,6 +157,7 @@ class Organization {
     String? type,
     String? logoUrl,
     String? address,
+    String? description,
     DateTime? createdAt,
     String? joinCode,
     List<String>? memberIds,
@@ -155,6 +166,10 @@ class Organization {
     List<String>? oneTimeCodes,
     String? createdBy,
     bool? isPendingDelete,
+    String? contactInfo,
+    String? status,
+    String? activeTournamentId,
+    bool? allowReapplyAfterRejection,
   }) =>
       Organization(
         id: id ?? this.id,
@@ -162,6 +177,7 @@ class Organization {
         type: type ?? this.type,
         logoUrl: logoUrl ?? this.logoUrl,
         address: address ?? this.address,
+        description: description ?? this.description,
         createdAt: createdAt ?? this.createdAt,
         joinCode: joinCode ?? this.joinCode,
         memberIds: memberIds ?? this.memberIds,
@@ -170,6 +186,11 @@ class Organization {
         oneTimeCodes: oneTimeCodes ?? this.oneTimeCodes,
         createdBy: createdBy ?? this.createdBy,
         isPendingDelete: isPendingDelete ?? this.isPendingDelete,
+        contactInfo: contactInfo ?? this.contactInfo,
+        status: status ?? this.status,
+        activeTournamentId: activeTournamentId ?? this.activeTournamentId,
+        allowReapplyAfterRejection:
+            allowReapplyAfterRejection ?? this.allowReapplyAfterRejection,
       );
 
   Map<String, dynamic> toJson() => {
@@ -178,6 +199,7 @@ class Organization {
     'type': type,
     'logoUrl': logoUrl,
     'address': address,
+    if (description.isNotEmpty) 'description': description,
     'createdAt': createdAt.toIso8601String(),
     'joinCode': joinCode,
     'memberIds': memberIds,
@@ -186,14 +208,19 @@ class Organization {
     'oneTimeCodes': oneTimeCodes,
     'createdBy': createdBy,
     'isPendingDelete': isPendingDelete,
+    'contactInfo': contactInfo,
+    'status': status,
+    'activeTournamentId': activeTournamentId,
+    'allowReapplyAfterRejection': allowReapplyAfterRejection,
   };
 
   factory Organization.fromJson(Map<String, dynamic> json) => Organization(
     id: json['id'] as String? ?? '',
     name: json['name'] as String? ?? '',
-    type: json['type'] as String? ?? 'Club',
+    type: json['type'] as String? ?? 'Sports Club',
     logoUrl: json['logoUrl'] as String?,
     address: json['address'] as String? ?? '',
+    description: json['description'] as String? ?? '',
     createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
     joinCode: (json['joinCode'] as String? ?? '').toUpperCase(),
     memberIds: (json['memberIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
@@ -202,7 +229,149 @@ class Organization {
     oneTimeCodes: (json['oneTimeCodes'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
     createdBy: json['createdBy'] as String? ?? '',
     isPendingDelete: json['isPendingDelete'] as bool? ?? false,
+    contactInfo: json['contactInfo'] as String? ?? '',
+    status: json['status'] as String? ?? 'active',
+    activeTournamentId: json['activeTournamentId'] as String? ?? '',
+    allowReapplyAfterRejection:
+        json['allowReapplyAfterRejection'] as bool? ?? true,
   );
+}
+
+enum JoinRequestStatus {
+  pending,
+  approved,
+  rejected,
+  cancelled,
+}
+
+class OrganizationJoinRequest {
+  final String id;
+  final String organizationId;
+  final String organizationName;
+  final String organizationCode;
+  final String organizationType;
+  final String userId;
+  final String applicantName;
+  final String applicantEmail;
+  final String? applicantPhotoUrl;
+  final JoinRequestStatus status;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final String? reviewedBy;
+  final DateTime? reviewedAt;
+  final String? rejectionReason;
+
+  const OrganizationJoinRequest({
+    required this.id,
+    required this.organizationId,
+    this.organizationName = '',
+    this.organizationCode = '',
+    this.organizationType = '',
+    required this.userId,
+    this.applicantName = '',
+    this.applicantEmail = '',
+    this.applicantPhotoUrl,
+    this.status = JoinRequestStatus.pending,
+    required this.createdAt,
+    required this.updatedAt,
+    this.reviewedBy,
+    this.reviewedAt,
+    this.rejectionReason,
+  });
+
+  bool get isPending => status == JoinRequestStatus.pending;
+  bool get isApproved => status == JoinRequestStatus.approved;
+  bool get isRejected => status == JoinRequestStatus.rejected;
+  bool get isCancelled => status == JoinRequestStatus.cancelled;
+
+  OrganizationJoinRequest copyWith({
+    String? id,
+    String? organizationId,
+    String? organizationName,
+    String? organizationCode,
+    String? organizationType,
+    String? userId,
+    String? applicantName,
+    String? applicantEmail,
+    String? applicantPhotoUrl,
+    JoinRequestStatus? status,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    String? reviewedBy,
+    DateTime? reviewedAt,
+    String? rejectionReason,
+  }) =>
+      OrganizationJoinRequest(
+        id: id ?? this.id,
+        organizationId: organizationId ?? this.organizationId,
+        organizationName: organizationName ?? this.organizationName,
+        organizationCode: organizationCode ?? this.organizationCode,
+        organizationType: organizationType ?? this.organizationType,
+        userId: userId ?? this.userId,
+        applicantName: applicantName ?? this.applicantName,
+        applicantEmail: applicantEmail ?? this.applicantEmail,
+        applicantPhotoUrl: applicantPhotoUrl ?? this.applicantPhotoUrl,
+        status: status ?? this.status,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+        reviewedBy: reviewedBy ?? this.reviewedBy,
+        reviewedAt: reviewedAt ?? this.reviewedAt,
+        rejectionReason: rejectionReason ?? this.rejectionReason,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'organizationId': organizationId,
+        'organizationName': organizationName,
+        'organizationCode': organizationCode,
+        'organizationType': organizationType,
+        'userId': userId,
+        'applicantName': applicantName,
+        'applicantEmail': applicantEmail,
+        if (applicantPhotoUrl != null) 'applicantPhotoUrl': applicantPhotoUrl,
+        'status': status.name,
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+        if (reviewedBy != null) 'reviewedBy': reviewedBy,
+        if (reviewedAt != null) 'reviewedAt': reviewedAt!.toIso8601String(),
+        if (rejectionReason != null) 'rejectionReason': rejectionReason,
+      };
+
+  static DateTime? _parseDate(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return raw;
+    if (raw is String) return DateTime.tryParse(raw);
+    try {
+      // Handle Firestore Timestamp without importing cloud_firestore here
+      final dynamic dt = (raw as dynamic).toDate();
+      if (dt is DateTime) return dt;
+    } catch (_) {}
+    return null;
+  }
+
+  factory OrganizationJoinRequest.fromJson(Map<String, dynamic> json) {
+    final created = _parseDate(json['createdAt']) ?? DateTime.now();
+    return OrganizationJoinRequest(
+      id: json['id'] as String? ?? '',
+      organizationId: json['organizationId'] as String? ?? '',
+      organizationName: json['organizationName'] as String? ?? '',
+      organizationCode: json['organizationCode'] as String? ?? '',
+      organizationType: json['organizationType'] as String? ?? '',
+      userId: json['userId'] as String? ?? '',
+      applicantName: json['applicantName'] as String? ?? '',
+      applicantEmail: json['applicantEmail'] as String? ?? '',
+      applicantPhotoUrl: json['applicantPhotoUrl'] as String?,
+      status: JoinRequestStatus.values.firstWhere(
+        (s) => s.name == (json['status'] as String?),
+        orElse: () => JoinRequestStatus.pending,
+      ),
+      createdAt: created,
+      updatedAt: _parseDate(json['updatedAt']) ?? created,
+      reviewedBy: json['reviewedBy'] as String?,
+      reviewedAt: _parseDate(json['reviewedAt']),
+      rejectionReason: json['rejectionReason'] as String?,
+    );
+  }
 }
 
 class Event {

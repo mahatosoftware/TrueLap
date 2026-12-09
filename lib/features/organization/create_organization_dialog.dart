@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/services/organization_group_service.dart';
@@ -11,7 +13,16 @@ Future<Organization?> showCreateOrganizationDialog(
 }) async {
   final nameCtrl = TextEditingController(text: initial?.name ?? '');
   final addressCtrl = TextEditingController(text: initial?.address ?? '');
-  const types = ['Club', 'Society', 'Federation', 'School / University', 'Academy', 'Corporate'];
+  final contactCtrl = TextEditingController(text: initial?.contactInfo ?? '');
+  const types = [
+    'Sports Club',
+    'School',
+    'College',
+    'Corporate',
+    'Sports Association',
+    'Society',
+    'Other',
+  ];
   String selectedType = (initial != null && types.contains(initial.type)) ? initial.type : types.first;
   String? errorText;
 
@@ -66,8 +77,18 @@ Future<Organization?> showCreateOrganizationDialog(
                   key: const Key('field_org_address'),
                   controller: addressCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'City / Address (Optional)',
+                    labelText: 'Location / City',
                     hintText: 'e.g. Kolkata, WB',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('field_org_contact'),
+                  controller: contactCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Contact Info (Optional)',
+                    hintText: 'e.g. contact@club.org or +91 98765 43210',
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -99,12 +120,18 @@ Future<Organization?> showCreateOrganizationDialog(
                       name: trimmedName,
                       type: selectedType,
                       address: addressCtrl.text.trim(),
+                      contactInfo: contactCtrl.text.trim(),
                     )
                   : OrganizationGroupService().buildNewOrganization(
                       name: trimmedName,
                       type: selectedType,
                       address: addressCtrl.text.trim(),
-                      creatorUserId: creatorUserId,
+                      contactInfo: contactCtrl.text.trim(),
+                      creatorUserId: (creatorUserId == 'user_director_01' &&
+                              Firebase.apps.isNotEmpty &&
+                              FirebaseAuth.instance.currentUser != null)
+                          ? FirebaseAuth.instance.currentUser!.uid
+                          : creatorUserId,
                     );
               Navigator.of(ctx).pop(org);
             },

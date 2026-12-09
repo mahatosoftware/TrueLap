@@ -393,11 +393,13 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
             ),
             child: Row(
               children: [
-                if (_step > 0)
+                if (_step > 0) ...[
                   OutlinedButton(
                     onPressed: () => setState(() => _step--),
                     child: const Text('Back'),
                   ),
+                  const SizedBox(width: 8),
+                ],
                 const Spacer(),
                 if (_step < 6)
                   ElevatedButton.icon(
@@ -423,18 +425,26 @@ class _TournamentSetupWizardScreenState extends State<TournamentSetupWizardScree
                     },
                   )
                 else
-                  ElevatedButton.icon(
-                    key: const Key('btn_wizard_launch_race_control'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: TrueLapColors.emeraldVerified,
-                      foregroundColor: Colors.black,
+                  Flexible(
+                    flex: 3,
+                    child: ElevatedButton.icon(
+                      key: const Key('btn_wizard_launch_race_control'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: TrueLapColors.emeraldVerified,
+                        foregroundColor: Colors.black,
+                      ),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                      label: const Text(
+                        'Create & Open Race Control',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: () {
+                        final created = _buildTournament();
+                        Navigator.of(context).pop(created);
+                      },
                     ),
-                    icon: const Icon(Icons.play_arrow, size: 18),
-                    label: const Text('Create & Open Race Control', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      final created = _buildTournament();
-                      Navigator.of(context).pop(created);
-                    },
                   ),
               ],
             ),

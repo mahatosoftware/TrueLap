@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:truelap/core/auth/auth_models.dart';
 import 'package:truelap/core/auth/membership_repository.dart';
 import 'package:truelap/core/auth/permission_registry.dart';
+import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/services/firestore_service.dart';
+import 'package:truelap/core/services/organization_group_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 
 class MembersAndAccessScreen extends StatefulWidget {
@@ -9,6 +14,10 @@ class MembersAndAccessScreen extends StatefulWidget {
   final String organizationName;
   final String currentUserId;
   final MembershipRepository membershipRepository;
+  final Organization? organization;
+  final OrganizationGroupService? groupService;
+  final Stream<Organization?>? organizationStream;
+  final ValueChanged<Organization>? onOrganizationUpdated;
 
   const MembersAndAccessScreen({
     super.key,
@@ -16,6 +25,10 @@ class MembersAndAccessScreen extends StatefulWidget {
     required this.organizationName,
     required this.currentUserId,
     required this.membershipRepository,
+    this.organization,
+    this.groupService,
+    this.organizationStream,
+    this.onOrganizationUpdated,
   });
 
   @override
@@ -24,8 +37,13 @@ class MembersAndAccessScreen extends StatefulWidget {
 
 class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  Organization? _org;
+  late final OrganizationGroupService _groupService;
+  StreamSubscription<Organization?>? _orgSub;
+  StreamSubscription<List<OrganizationJoinRequest>>? _joinRequestsSub;
 
   final List<OrganizationMembership> _members = [];
+  final List<OrganizationJoinRequest> _joinRequests = [];
   final List<UserInvitation> _invitations = [];
   final List<CustomRole> _customRoles = [];
 
@@ -33,7 +51,40 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _org = widget.organization;
+    _groupService = widget.groupService ?? OrganizationGroupService();
+    _orgSub = widget.organizationStream?.listen((remoteOrg) {
+      if (!mounted || remoteOrg == null) return;
+      setState(() {
+        _org = remoteOrg;
+        _syncOrgMembers();
+      });
+    });
+    _joinRequestsSub = _groupService
+        .streamOrgJoinRequests(widget.organizationId)
+        .listen((requests) {
+      if (!mounted) return;
+      setState(() {
+        _joinRequests
+          ..clear()
+          ..addAll(requests);
+      });
+    });
     _loadData();
+    _refreshOrganization();
+  }
+
+  Future<void> _refreshOrganization() async {
+    if (widget.organizationId.isEmpty) return;
+    try {
+      final latest = await FirestoreService().getOrganization(widget.organizationId);
+      if (!mounted || latest == null) return;
+      setState(() {
+        _org = latest;
+        _syncOrgMembers();
+      });
+      widget.onOrganizationUpdated?.call(latest);
+    } catch (_) {}
   }
 
   void _loadData() {
@@ -81,10 +132,39 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
         updatedAt: DateTime(2026, 2, 15),
       ),
     ]);
+    _syncOrgMembers();
+  }
+
+  void _syncOrgMembers() {
+    final org = _org;
+    if (org == null) return;
+    for (final uid in org.memberIds) {
+      if (_members.any((m) => m.userId == uid)) continue;
+      final isAdmin = org.adminIds.contains(uid);
+      final isOwner = org.createdBy == uid;
+      _members.add(
+        OrganizationMembership(
+          userId: uid,
+          organizationId: widget.organizationId,
+          roleIds: [
+            if (isOwner)
+              'ORGANIZATION_OWNER'
+            else if (isAdmin)
+              'ORGANIZATION_ADMINISTRATOR'
+            else
+              'MEMBER',
+          ],
+          joinedAt: org.createdAt,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
+    _orgSub?.cancel();
+    _joinRequestsSub?.cancel();
     _tabController.dispose();
     super.dispose();
   }
@@ -106,6 +186,11 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
         ),
         actions: [
           IconButton(
+            tooltip: 'Refresh Requests & Members',
+            icon: const Icon(Icons.refresh, color: TrueLapColors.cyanAccent),
+            onPressed: _refreshOrganization,
+          ),
+          IconButton(
             tooltip: 'Invite Member',
             icon: const Icon(Icons.person_add_alt_1, color: TrueLapColors.emeraldVerified),
             onPressed: () => _showInviteMemberDialog(context),
@@ -126,12 +211,269 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
     );
   }
 
+  Future<void> _handlePendingDecision(
+    String pendingUid, {
+    required bool approve,
+    OrganizationJoinRequest? request,
+  }) async {
+    final org = _org;
+    if (org == null) return;
+    try {
+      late final Organization updated;
+      if (request != null) {
+        final res = approve
+            ? await _groupService.approveJoinRequest(
+                organization: org,
+                request: request,
+                reviewerUserId: widget.currentUserId,
+              )
+            : await _groupService.rejectJoinRequest(
+                organization: org,
+                request: request,
+                reviewerUserId: widget.currentUserId,
+              );
+        updated = res.organization;
+      } else {
+        updated = approve
+            ? await _groupService.approvePendingMember(
+                org,
+                pendingUid,
+                reviewerUserId: widget.currentUserId,
+              )
+            : await _groupService.rejectPendingMember(
+                org,
+                pendingUid,
+                reviewerUserId: widget.currentUserId,
+              );
+      }
+      if (!mounted) return;
+      setState(() {
+        _org = updated;
+        if (request != null) {
+          final idx = _joinRequests.indexWhere((r) => r.id == request.id);
+          if (idx >= 0) {
+            _joinRequests[idx] = request.copyWith(
+              status: approve
+                  ? JoinRequestStatus.approved
+                  : JoinRequestStatus.rejected,
+            );
+          }
+        }
+        _syncOrgMembers();
+      });
+      widget.onOrganizationUpdated?.call(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            approve
+                ? 'Approved join request for ${request?.applicantName.isNotEmpty == true ? request!.applicantName : pendingUid}.'
+                : 'Rejected join request for ${request?.applicantName.isNotEmpty == true ? request!.applicantName : pendingUid}.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update join request: $e'),
+          backgroundColor: TrueLapColors.falseStartRed,
+        ),
+      );
+    }
+  }
+
   Widget _buildMembersTab() {
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _members.length,
-      separatorBuilder: (_, _) => const Divider(color: TrueLapColors.cardBorder, height: 1),
-      itemBuilder: (context, index) {
+    final pendingRequests =
+        _joinRequests.where((r) => r.isPending).toList();
+    final pendingRequestUids = pendingRequests.map((r) => r.userId).toSet();
+    final legacyPendingUids = (_org?.pendingMemberIds ?? const <String>[])
+        .where((uid) => !pendingRequestUids.contains(uid))
+        .toList();
+    final totalPending = pendingRequests.length + legacyPendingUids.length;
+    return Column(
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: (totalPending > 0 ? TrueLapColors.amberWarning : TrueLapColors.darkSurface)
+                .withValues(alpha: totalPending > 0 ? 0.12 : 0.7),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: totalPending > 0
+                  ? TrueLapColors.amberWarning.withValues(alpha: 0.6)
+                  : TrueLapColors.cardBorder,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.pending_actions,
+                    color: totalPending > 0 ? TrueLapColors.amberWarning : TrueLapColors.textMuted,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Pending Join Requests ($totalPending)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+              if (totalPending == 0)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'No pending join requests right now.',
+                    style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                  ),
+                )
+              else ...[
+                const SizedBox(height: 8),
+                ...pendingRequests.map((req) {
+                  final displayName = req.applicantName.trim().isNotEmpty
+                      ? req.applicantName.trim()
+                      : (req.applicantEmail.trim().isNotEmpty
+                          ? req.applicantEmail.trim().split('@').first
+                          : req.userId);
+                  final initial = displayName.isNotEmpty
+                      ? displayName[0].toUpperCase()
+                      : '?';
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor:
+                              TrueLapColors.cyanAccent.withValues(alpha: 0.2),
+                          backgroundImage: (req.applicantPhotoUrl != null &&
+                                  req.applicantPhotoUrl!.isNotEmpty)
+                              ? NetworkImage(req.applicantPhotoUrl!)
+                              : null,
+                          child: (req.applicantPhotoUrl == null ||
+                                  req.applicantPhotoUrl!.isEmpty)
+                              ? Text(
+                                  initial,
+                                  style: const TextStyle(
+                                    color: TrueLapColors.cyanAccent,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                displayName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                  color: Colors.white,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (req.applicantEmail.isNotEmpty)
+                                Text(
+                                  req.applicantEmail,
+                                  style: const TextStyle(
+                                    color: TrueLapColors.textMuted,
+                                    fontSize: 11,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          key: Key('btn_reject_pending_${req.userId}'),
+                          onPressed: () => _handlePendingDecision(
+                            req.userId,
+                            approve: false,
+                            request: req,
+                          ),
+                          child: const Text('Reject',
+                              style:
+                                  TextStyle(color: TrueLapColors.falseStartRed)),
+                        ),
+                        const SizedBox(width: 4),
+                        ElevatedButton(
+                          key: Key('btn_approve_pending_${req.userId}'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TrueLapColors.emeraldVerified,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                          ),
+                          onPressed: () => _handlePendingDecision(
+                            req.userId,
+                            approve: true,
+                            request: req,
+                          ),
+                          child: const Text('Approve'),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+                ...legacyPendingUids.map(
+                  (pendingUid) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            pendingUid,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              color: Colors.white,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          key: Key('btn_reject_pending_$pendingUid'),
+                          onPressed: () => _handlePendingDecision(pendingUid, approve: false),
+                          child: const Text('Reject', style: TextStyle(color: TrueLapColors.falseStartRed)),
+                        ),
+                        const SizedBox(width: 4),
+                        ElevatedButton(
+                          key: Key('btn_approve_pending_$pendingUid'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TrueLapColors.emeraldVerified,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          ),
+                          onPressed: () => _handlePendingDecision(pendingUid, approve: true),
+                          child: const Text('Approve'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: _members.length,
+            separatorBuilder: (_, _) => const Divider(color: TrueLapColors.cardBorder, height: 1),
+            itemBuilder: (context, index) {
         final member = _members[index];
         final isOwner = member.roleIds.contains('ORGANIZATION_OWNER');
 
@@ -193,6 +535,9 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
           ),
         );
       },
+    ),
+        ),
+      ],
     );
   }
 

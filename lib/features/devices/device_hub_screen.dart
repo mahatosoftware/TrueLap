@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -109,6 +111,18 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
   bool _isRegistering = false;
   String? _registrationError;
 
+  String get _effectiveUserId {
+    if (widget.currentUserId != 'user_director_01' &&
+        widget.currentUserId.trim().isNotEmpty) {
+      return widget.currentUserId;
+    }
+    if (Firebase.apps.isNotEmpty) {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null && uid.isNotEmpty) return uid;
+    }
+    return widget.currentUserId;
+  }
+
   String get _effectiveEventId =>
       (widget.eventId != null && widget.eventId!.isNotEmpty) ? widget.eventId! : 'evt_default_session';
 
@@ -170,7 +184,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
       await _registrationService.reconcileReinstalledDevice(
         eventId: _effectiveEventId,
         currentDevice: info,
-        actorUserId: widget.currentUserId,
+        actorUserId: _effectiveUserId,
         operatorName: widget.currentUserName,
       );
     } catch (_) {}
@@ -258,7 +272,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
       raceId: widget.raceId,
       role: role,
       status: node.isReady ? DeviceRegistrationStatus.active : DeviceRegistrationStatus.offline,
-      registeredBy: widget.currentUserId,
+      registeredBy: _effectiveUserId,
       registeredAt: now,
       lastHeartbeatAt: now,
       updatedAt: now,
@@ -463,7 +477,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                                 raceId: widget.raceId,
                                 device: customDev,
                                 role: selectedRole!,
-                                actorUserId: widget.currentUserId,
+                                actorUserId: _effectiveUserId,
                                 operatorName: operatorCtrl.text.trim(),
                               );
                               if (widget.firestoreService != null) {
@@ -599,7 +613,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
           appVersion: dev.appVersion,
           batteryPercent: dev.batteryPercent,
         ),
-        actorUserId: widget.currentUserId,
+        actorUserId: _effectiveUserId,
         isAuthorizedAdmin: widget.isAuthorizedAdmin,
         operatorName: operatorCtrl.text.trim(),
       );
@@ -761,7 +775,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                         appVersion: '1.0.0-PROD',
                       ),
                       role: selectedRole,
-                      actorUserId: widget.currentUserId,
+                      actorUserId: _effectiveUserId,
                       operatorName: operatorCtrl.text.trim(),
                     );
                     if (widget.firestoreService != null) {
@@ -886,7 +900,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                     eventId: _effectiveEventId,
                     deviceId: reg.deviceId,
                     newRole: nextRole,
-                    actorUserId: widget.currentUserId,
+                    actorUserId: _effectiveUserId,
                     isAuthorizedAdmin: widget.isAuthorizedAdmin,
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -931,7 +945,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
       await _registrationService.disconnectDevice(
         eventId: _effectiveEventId,
         deviceId: reg.deviceId,
-        actorUserId: widget.currentUserId,
+        actorUserId: _effectiveUserId,
         isAuthorizedAdmin: widget.isAuthorizedAdmin,
       );
     } catch (e) {
@@ -969,7 +983,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
       await _registrationService.removeRegistration(
         eventId: _effectiveEventId,
         deviceId: reg.deviceId,
-        actorUserId: widget.currentUserId,
+        actorUserId: _effectiveUserId,
         isAuthorizedAdmin: widget.isAuthorizedAdmin,
       );
     } catch (e) {

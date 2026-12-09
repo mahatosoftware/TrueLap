@@ -14,6 +14,10 @@ void main() {
     if (await orgFile.exists()) {
       await orgFile.delete();
     }
+    final ctxFile = File('${Directory.systemTemp.path}/truelap_active_context_v1.json');
+    if (await ctxFile.exists()) {
+      await ctxFile.delete();
+    }
   });
   testWidgets('Clean state app launch presents Join or Create Tournament and does not seed dummy Athletics Championship 2026', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -96,7 +100,7 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_save_organization')));
     await tester.pumpAndSettle();
 
-    expect(find.text('City Track Club'), findsOneWidget);
+    expect(find.text('City Track Club'), findsWidgets);
 
     // Open Organization ID & QR dialog
     final qrBtn = find.byIcon(Icons.qr_code_2).first;

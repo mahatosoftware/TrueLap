@@ -1,5 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:truelap/core/services/organization_group_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/camera_evidence/live_camera_service.dart';
@@ -33,22 +37,41 @@ class JoinOrganizationQrDialog extends StatefulWidget {
 
 class _JoinOrganizationQrDialogState extends State<JoinOrganizationQrDialog>
     with WidgetsBindingObserver {
-  late final LiveCameraService _cameraService;
+  LiveCameraService? _cameraService;
+  MobileScannerController? _scannerController;
   final _codeCtrl = TextEditingController();
   bool _cameraReady = false;
+  bool _handledScan = false;
+
+  bool get _useMobileScanner {
+    if (widget.liveCameraService != null) return false;
+    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
+      return false;
+    }
+    return kIsWeb || Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _cameraService = widget.liveCameraService ?? LiveCameraService();
-    _initCamera();
+    if (_useMobileScanner) {
+      _scannerController = MobileScannerController(
+        detectionSpeed: DetectionSpeed.noDuplicates,
+        formats: const [BarcodeFormat.qrCode],
+      );
+    } else {
+      _cameraService = widget.liveCameraService ?? LiveCameraService();
+      _initCamera();
+    }
   }
 
   Future<void> _initCamera() async {
+    final cam = _cameraService;
+    if (cam == null) return;
     try {
-      await _cameraService.initialize();
-      if (mounted && _cameraService.isInitialized) {
+      await cam.initialize();
+      if (mounted && cam.isInitialized) {
         setState(() => _cameraReady = true);
       }
     } catch (_) {
@@ -61,12 +84,31 @@ class _JoinOrganizationQrDialogState extends State<JoinOrganizationQrDialog>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
-      if (_cameraService.isInitialized) {
-        _cameraService.dispose();
+      _scannerController?.stop();
+      final cam = _cameraService;
+      if (cam != null && cam.isInitialized) {
+        cam.dispose();
         if (mounted) setState(() => _cameraReady = false);
       }
     } else if (state == AppLifecycleState.resumed) {
+      _scannerController?.start();
       _initCamera();
+    }
+  }
+
+  void _onQrDetected(BarcodeCapture capture) {
+    if (_handledScan) return;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue?.trim();
+      if (raw == null || raw.isEmpty) continue;
+      final parsed = OrganizationGroupService.parseJoinPayload(raw);
+      if (parsed.orgId == null && parsed.code == null) continue;
+      _handledScan = true;
+      _codeCtrl.text = raw;
+      if (mounted) {
+        Navigator.of(context).pop(raw);
+      }
+      return;
     }
   }
 
@@ -74,8 +116,9 @@ class _JoinOrganizationQrDialogState extends State<JoinOrganizationQrDialog>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _codeCtrl.dispose();
+    _scannerController?.dispose();
     if (widget.liveCameraService == null) {
-      _cameraService.dispose();
+      _cameraService?.dispose();
     }
     super.dispose();
   }
@@ -101,29 +144,51 @@ class _JoinOrganizationQrDialogState extends State<JoinOrganizationQrDialog>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Container(
-                height: 150,
+                height: 200,
                 decoration: BoxDecoration(
                   color: Colors.black,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: TrueLapColors.cyanAccent.withValues(alpha: 0.5)),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: _cameraReady && _cameraService.controller != null
-                    ? CameraPreview(_cameraService.controller!)
-                    : const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.qr_code_scanner, size: 42, color: TrueLapColors.cyanAccent),
-                            SizedBox(height: 8),
-                            Text(
-                              'Align Organization QR Code or paste link below',
-                              style: TextStyle(color: TrueLapColors.textMuted, fontSize: 11),
-                              textAlign: TextAlign.center,
+                child: _scannerController != null
+                    ? MobileScanner(
+                        controller: _scannerController!,
+                        onDetect: _onQrDetected,
+                        errorBuilder: (_, error) => Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.qr_code_scanner, size: 36, color: TrueLapColors.cyanAccent),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Camera unavailable (${error.errorCode.name}). Paste the Organization ID or Join Code below.',
+                                  style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
-                      ),
+                      )
+                    : (_cameraReady && _cameraService?.controller != null
+                        ? CameraPreview(_cameraService!.controller!)
+                        : const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.qr_code_scanner, size: 42, color: TrueLapColors.cyanAccent),
+                                SizedBox(height: 8),
+                                Text(
+                                  'Align Organization QR Code or paste link below',
+                                  style: TextStyle(color: TrueLapColors.textMuted, fontSize: 11),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
+                          )),
               ),
               const SizedBox(height: 14),
               TextField(

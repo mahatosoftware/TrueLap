@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/core/models/domain_models.dart';
@@ -216,5 +218,78 @@ void main() {
 
     expect(find.textContaining('LIVE'), findsOneWidget);
     expect(find.text('OFFICIAL'), findsOneWidget);
+  });
+
+  testWidgets('ScoreboardTvScreen updates live when officialResultsStream publishes winner', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final streamCtrl = StreamController<List<OfficialResult>>();
+    addTearDown(streamCtrl.close);
+
+    final event = Event(
+      id: 'evt_live',
+      orgId: 'org_1',
+      name: 'State Meet',
+      venue: 'Olympic Stadium',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    const race = Race(
+      id: 'race_live',
+      eventId: 'evt_live',
+      sportType: 'ATHLETICS',
+      category: 'Men Open',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+    const heat = Heat(id: 'heat_live_1', raceId: 'race_live', heatNumber: 1, lanes: []);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ScoreboardTvScreen(
+          event: event,
+          race: race,
+          heat: heat,
+          rankings: const [],
+          isOfficial: false,
+          officialResultsStream: streamCtrl.stream,
+        ),
+      ),
+    );
+
+    expect(find.textContaining('PROVISIONAL'), findsOneWidget);
+
+    streamCtrl.add([
+      OfficialResult(
+        id: 'res_1',
+        raceId: 'race_live',
+        heatId: 'heat_live_1',
+        version: 1,
+        rankings: const [
+          RankedAthlete(
+            rank: 1,
+            laneNumber: 4,
+            bibNumber: '201',
+            participantName: 'Vikram Rao',
+            teamName: 'Titans',
+            elapsedMillis: 10890,
+            formattedTime: '10.890',
+            points: 10,
+          ),
+        ],
+        refereeUserId: 'judge_1',
+        refereeSignature: 'SIG_1',
+        signedAt: DateTime.now(),
+        isPublished: true,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('OFFICIAL RESULT'), findsOneWidget);
+    expect(find.text('Vikram Rao'), findsOneWidget);
+    expect(find.text('10.890'), findsOneWidget);
   });
 }

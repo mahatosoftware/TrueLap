@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:truelap/core/auth/hierarchical_rbac_models.dart';
 import 'package:truelap/core/models/device_registration_models.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/models/tournament_models.dart';
@@ -28,9 +29,14 @@ class TournamentContextHeader extends StatelessWidget {
     final event = controller.activeEvent;
     final round = controller.activeRound;
     final heat = controller.activeHeat;
-    final session = controller.activeSession;
 
     if (tournament == null) return const SizedBox.shrink();
+
+    final orgTournaments = tournament.orgId.isEmpty
+        ? controller.tournaments.where((t) => !t.isDeleted).toList()
+        : controller.tournaments
+            .where((t) => t.orgId == tournament.orgId && !t.isDeleted)
+            .toList();
 
     final statusLabel = raceState.name.toUpperCase();
     final isLive = raceState == RaceLifecycleState.inProgress || raceState == RaceLifecycleState.started;
@@ -64,7 +70,7 @@ class TournamentContextHeader extends StatelessWidget {
                   key: const Key('btn_switch_tournament_context'),
                   tooltip: 'Switch Tournament',
                   onSelected: onSwitchTournament,
-                  itemBuilder: (_) => controller.tournaments
+                  itemBuilder: (_) => orgTournaments
                       .map((t) => PopupMenuItem<String>(
                             value: t.id,
                             child: Row(
@@ -169,16 +175,6 @@ class TournamentContextHeader extends StatelessWidget {
                 ),
               ],
             ),
-            if (session != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  'Session ID: ${session.raceSessionId}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 10, fontFamily: 'monospace'),
-                ),
-              ),
           ],
         ],
       ),
@@ -203,6 +199,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
   final VoidCallback onNextRace;
   final VoidCallback onEditLanes;
   final VoidCallback? onOpenTournaments;
+  final VoidCallback? onOpenScoreboardTv;
 
   const RaceControlWorkspaceView({
     super.key,
@@ -221,6 +218,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
     required this.onNextRace,
     required this.onEditLanes,
     this.onOpenTournaments,
+    this.onOpenScoreboardTv,
   });
 
   bool _isRoleOnline(TrackDeviceRole role) {
@@ -588,24 +586,38 @@ class RaceControlWorkspaceView extends StatelessWidget {
                       style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
                     )
                   else
-                    ...currentRankings.map((r) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: CircleAvatar(
-                            radius: 13,
-                            backgroundColor: r.rank == 1 ? TrueLapColors.amberWarning : TrueLapColors.cardBorder,
-                            child: Text('${r.rank}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 11)),
+                    ...currentRankings.map((r) {
+                      final medalColor = r.rank == 1
+                          ? TrueLapColors.goldMedal
+                          : (r.rank == 2
+                              ? TrueLapColors.silverMedal
+                              : (r.rank == 3 ? TrueLapColors.bronzeMedal : TrueLapColors.cardBorder));
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: medalColor,
+                          child: Text(
+                            '${r.rank}',
+                            style: TextStyle(
+                              color: r.rank <= 3 ? Colors.black : Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                            ),
                           ),
-                          title: Text(
-                            '${r.participantName} (Lane ${r.laneNumber})',
-                            style: TextStyle(color: onSurface, fontSize: 13),
-                          ),
-                          subtitle: Text(r.teamName, style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11)),
-                          trailing: Text(
-                            r.formattedTime,
-                            style: TextStyle(color: accentColor, fontFamily: 'monospace', fontWeight: FontWeight.bold),
-                          ),
-                        )),
+                        ),
+                        title: Text(
+                          '${r.participantName} (Lane ${r.laneNumber})',
+                          style: TextStyle(color: onSurface, fontSize: 13, fontWeight: r.rank == 1 ? FontWeight.bold : FontWeight.w500),
+                        ),
+                        subtitle: Text(r.teamName, style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11)),
+                        trailing: Text(
+                          r.formattedTime,
+                          style: TextStyle(color: accentColor, fontFamily: 'monospace', fontWeight: FontWeight.bold),
+                        ),
+                      );
+                    }),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 10,
@@ -632,6 +644,13 @@ class RaceControlWorkspaceView extends StatelessWidget {
                         label: const Text('Next Race', style: TextStyle(fontWeight: FontWeight.bold)),
                         onPressed: onNextRace,
                       ),
+                      if (onOpenScoreboardTv != null)
+                        OutlinedButton.icon(
+                          key: const Key('btn_race_control_scoreboard_tv'),
+                          icon: const Icon(Icons.tv, size: 18),
+                          label: const Text('Scoreboard TV', style: TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: onOpenScoreboardTv,
+                        ),
                     ],
                   ),
                 ],
@@ -693,7 +712,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
 }
 
 /// Tournaments Management Tab (Section 1 & 7).
-class TournamentsWorkspaceView extends StatelessWidget {
+class TournamentsWorkspaceView extends StatefulWidget {
   final TournamentRaceControlController controller;
   final VoidCallback onCreateTournamentWizard;
   final Future<void> Function(String tournamentId, String eventId, String roundId, String heatId) onOpenHeatInRaceControl;
@@ -704,6 +723,17 @@ class TournamentsWorkspaceView extends StatelessWidget {
   final ValueChanged<Tournament>? onAddCategory;
   final ValueChanged<Tournament>? onAddEvent;
   final ValueChanged<Tournament>? onAddPlayers;
+  final void Function(Tournament tournament, TournamentEvent event)? onOpenRaceOfficials;
+  final ValueChanged<Tournament>? onOpenBulkOfficials;
+  final RaceAssignment? nextAssignment;
+  final ValueChanged<RaceAssignment>? onOpenNextAssignment;
+  final bool canCreateTournament;
+  final String Function(Tournament)? roleLabelForTournament;
+  final ValueChanged<Tournament>? onSelectTournament;
+  final Future<void> Function(Tournament)? onReopenAndActivateTournament;
+  final ValueChanged<Tournament>? onToggleCloseTournament;
+  final int pendingJoinCount;
+  final VoidCallback? onOpenMembersAndAccess;
 
   const TournamentsWorkspaceView({
     super.key,
@@ -717,14 +747,57 @@ class TournamentsWorkspaceView extends StatelessWidget {
     this.onAddCategory,
     this.onAddEvent,
     this.onAddPlayers,
+    this.onOpenRaceOfficials,
+    this.onOpenBulkOfficials,
+    this.nextAssignment,
+    this.onOpenNextAssignment,
+    this.canCreateTournament = true,
+    this.roleLabelForTournament,
+    this.onSelectTournament,
+    this.onReopenAndActivateTournament,
+    this.onToggleCloseTournament,
+    this.pendingJoinCount = 0,
+    this.onOpenMembersAndAccess,
   });
 
   @override
+  State<TournamentsWorkspaceView> createState() =>
+      _TournamentsWorkspaceViewState();
+}
+
+class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
+  String _statusFilter = 'All';
+  static const List<String> _filters = [
+    'All',
+    'Upcoming',
+    'Live',
+    'Completed',
+    'Archived',
+  ];
+
+  String _resolveStatus(Tournament t) {
+    if (t.isArchived) return 'Archived';
+    if (t.status == 'completed') return 'Completed';
+    if (t.status == 'live') return 'Live';
+    if (t.startDate.isAfter(DateTime.now())) return 'Upcoming';
+    return 'Live';
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final tournaments = activeOrgId.isNotEmpty
-        ? controller.tournaments.where((t) => t.orgId == activeOrgId).toList()
-        : controller.tournaments;
-    final activeId = controller.activeTournament?.id;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final orgTournaments = (widget.activeOrgId.isNotEmpty
+                ? widget.controller.tournaments.where((t) => t.orgId == widget.activeOrgId)
+                : widget.controller.tournaments)
+            .where((t) => !t.isDeleted)
+            .toList();
+        final tournaments = orgTournaments.where((t) {
+          if (_statusFilter == 'All') return !t.isArchived;
+          return _resolveStatus(t) == _statusFilter;
+        }).toList();
+        final activeId = widget.controller.activeTournament?.id;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? TrueLapColors.darkSurface : theme.colorScheme.surface;
@@ -737,7 +810,55 @@ class TournamentsWorkspaceView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (activeOrgId.isNotEmpty || onSwitchOrganization != null)
+          if (widget.nextAssignment != null && widget.onOpenNextAssignment != null)
+            Card(
+              key: const Key('card_my_next_assignment'),
+              color: TrueLapColors.electricBlue.withValues(alpha: 0.14),
+              margin: const EdgeInsets.only(bottom: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: TrueLapColors.cyanAccent),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.assignment_ind, color: TrueLapColors.cyanAccent, size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'My Next Assignment',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: TrueLapColors.cyanAccent),
+                          ),
+                          Text(
+                            widget.nextAssignment!.raceName,
+                            style: TextStyle(color: onSurface, fontSize: 15, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'Your Role: ${HierarchicalPermissions.raceRoleDisplayName(widget.nextAssignment!.role)}'
+                            '${widget.nextAssignment!.scheduledStart != null ? ' • ${DateFormat('MMM d, h:mm a').format(widget.nextAssignment!.scheduledStart!)}' : ''}',
+                            style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ElevatedButton(
+                      key: const Key('btn_open_next_assignment'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: TrueLapColors.emeraldVerified,
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: () => widget.onOpenNextAssignment!(widget.nextAssignment!),
+                      child: const Text('Open Race', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (widget.activeOrgId.isNotEmpty || widget.onSwitchOrganization != null)
             Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -752,18 +873,37 @@ class TournamentsWorkspaceView extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      activeOrgName.isNotEmpty
-                          ? 'Organization: $activeOrgName'
-                          : (activeOrgId.isNotEmpty ? 'Organization: $activeOrgId' : 'No Organization Selected'),
+                      widget.activeOrgName.isNotEmpty
+                          ? 'Organization: ${widget.activeOrgName}'
+                          : (widget.activeOrgId.isNotEmpty ? 'Organization: ${widget.activeOrgId}' : 'No Organization Selected'),
                       style: TextStyle(color: onSurface, fontWeight: FontWeight.w600, fontSize: 13),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (onSwitchOrganization != null)
+                  if (widget.pendingJoinCount > 0 && widget.onOpenMembersAndAccess != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ActionChip(
+                        key: const Key('chip_pending_org_requests'),
+                        avatar: const Icon(Icons.pending_actions, size: 15, color: TrueLapColors.amberWarning),
+                        label: Text(
+                          'Requests (${widget.pendingJoinCount})',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: TrueLapColors.amberWarning,
+                          ),
+                        ),
+                        backgroundColor: TrueLapColors.amberWarning.withValues(alpha: 0.14),
+                        side: const BorderSide(color: TrueLapColors.amberWarning),
+                        onPressed: widget.onOpenMembersAndAccess,
+                      ),
+                    ),
+                  if (widget.onSwitchOrganization != null)
                     TextButton(
                       key: const Key('btn_workspace_switch_org'),
-                      onPressed: onSwitchOrganization,
-                      child: Text(activeOrgId.isNotEmpty ? 'Switch Org' : 'Join / Create Org'),
+                      onPressed: widget.onSwitchOrganization,
+                      child: Text(widget.activeOrgId.isNotEmpty ? 'Switch Org' : 'Join / Create Org'),
                     ),
                 ],
               ),
@@ -784,20 +924,40 @@ class TournamentsWorkspaceView extends StatelessWidget {
                 children: [
                   OutlinedButton.icon(
                     key: const Key('btn_open_participants_repo'),
-                    onPressed: onOpenParticipantRepository,
+                    onPressed: widget.onOpenParticipantRepository,
                     icon: const Icon(Icons.people, size: 16),
                     label: const Text('Athletes'),
                   ),
-                  ElevatedButton.icon(
-                    key: const Key('btn_new_tournament_wizard'),
-                    style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.emeraldVerified, foregroundColor: Colors.black),
-                    onPressed: onCreateTournamentWizard,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('New Tournament', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
+                  if (widget.canCreateTournament)
+                    ElevatedButton.icon(
+                      key: const Key('btn_new_tournament_wizard'),
+                      style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.emeraldVerified, foregroundColor: Colors.black),
+                      onPressed: widget.onCreateTournamentWizard,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('New Tournament', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
                 ],
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _filters.map((f) {
+                final selected = _statusFilter == f;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    key: Key('chip_tournament_filter_${f.toLowerCase()}'),
+                    label: Text(f, style: TextStyle(fontSize: 11, color: selected ? Colors.black : onSurface)),
+                    selected: selected,
+                    selectedColor: TrueLapColors.cyanAccent,
+                    onSelected: (_) => setState(() => _statusFilter = f),
+                  ),
+                );
+              }).toList(),
+            ),
           ),
           const SizedBox(height: 12),
           if (tournaments.isEmpty)
@@ -814,14 +974,16 @@ class TournamentsWorkspaceView extends StatelessWidget {
                     Icon(Icons.emoji_events_outlined, size: 36, color: accentColor.withValues(alpha: 0.7)),
                     const SizedBox(height: 10),
                     Text(
-                      'No championships under this organization yet',
+                      'No tournaments available yet.',
                       style: TextStyle(color: onSurface, fontWeight: FontWeight.w600),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Tap "New Tournament" to create your first championship.',
-                      style: TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                    Text(
+                      widget.canCreateTournament
+                          ? 'Tap "New Tournament" to create your first championship.'
+                          : 'You can view available tournaments in this organization, but cannot create or modify them.',
+                      style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -830,6 +992,10 @@ class TournamentsWorkspaceView extends StatelessWidget {
             ),
           ...tournaments.map((t) {
             final isActive = t.id == activeId;
+            final statusLabel = _resolveStatus(t);
+            final roleLabel = widget.roleLabelForTournament != null
+                ? widget.roleLabelForTournament!(t)
+                : null;
             return Card(
               color: cardBg,
               margin: const EdgeInsets.only(bottom: 12),
@@ -839,10 +1005,90 @@ class TournamentsWorkspaceView extends StatelessWidget {
               ),
               child: ExpansionTile(
                 initiallyExpanded: isActive,
-                title: Text(t.name, style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                  '${t.venue} • ${t.categories.length} Categories • ${t.events.length} Events • ${t.participants.length} Athletes',
-                  style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(t.name, style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
+                    ),
+                    if (isActive)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: TrueLapColors.cyanAccent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: TrueLapColors.cyanAccent),
+                        ),
+                        child: const Text(
+                          'ACTIVE',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: TrueLapColors.cyanAccent,
+                          ),
+                        ),
+                      ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (t.isArchived ? Colors.amber : TrueLapColors.emeraldVerified).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        statusLabel.toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                          color: t.isArchived ? Colors.amber : TrueLapColors.emeraldVerified,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${DateFormat('MMM d, y').format(t.startDate)} • ${t.venue} • ${t.events.length} Races • ${t.participants.length} Athletes'
+                      '${roleLabel != null ? ' • Role: $roleLabel' : ''}',
+                      style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                    ),
+                    if ((!isActive && !t.isClosed && widget.onSelectTournament != null) ||
+                        (t.isClosed && widget.canCreateTournament && widget.onReopenAndActivateTournament != null))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (!isActive && !t.isClosed && widget.onSelectTournament != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_set_active_tournament_${t.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  foregroundColor: accentColor,
+                                  side: BorderSide(color: accentColor),
+                                ),
+                                icon: const Icon(Icons.swap_horiz, size: 15),
+                                label: const Text('Set Active & Switch', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                onPressed: () => widget.onSelectTournament!(t),
+                              ),
+                            if (t.isClosed && widget.canCreateTournament && widget.onReopenAndActivateTournament != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_reopen_activate_tournament_${t.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  foregroundColor: TrueLapColors.emeraldVerified,
+                                  side: const BorderSide(color: TrueLapColors.emeraldVerified),
+                                ),
+                                icon: const Icon(Icons.lock_open, size: 15),
+                                label: const Text('Mark Active & Switch', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                onPressed: () => widget.onReopenAndActivateTournament!(t),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
                 children: [
                   if (t.categories.isNotEmpty)
@@ -868,9 +1114,22 @@ class TournamentsWorkspaceView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '${ev.categoryName} — ${ev.discipline}',
-                            style: TextStyle(color: accentColor, fontWeight: FontWeight.bold, fontSize: 13),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${ev.categoryName} — ${ev.discipline}',
+                                  style: TextStyle(color: accentColor, fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                              ),
+                              if (!t.isClosed && widget.onOpenRaceOfficials != null)
+                                TextButton.icon(
+                                  key: Key('btn_race_officials_${ev.id}'),
+                                  icon: const Icon(Icons.badge_outlined, size: 15),
+                                  label: const Text('Officials', style: TextStyle(fontSize: 11)),
+                                  onPressed: () => widget.onOpenRaceOfficials!(t, ev),
+                                ),
+                            ],
                           ),
                           const SizedBox(height: 4),
                           Wrap(
@@ -886,7 +1145,7 @@ class TournamentsWorkspaceView extends StatelessWidget {
                                       color: h.status == 'COMPLETED' ? TrueLapColors.emeraldVerified : TrueLapColors.cyanAccent,
                                     ),
                                     label: Text('${rd.displayName} H${h.heatNumber}', style: const TextStyle(fontSize: 11)),
-                                    onPressed: () => onOpenHeatInRaceControl(t.id, ev.id, rd.id, h.id),
+                                    onPressed: () => widget.onOpenHeatInRaceControl(t.id, ev.id, rd.id, h.id),
                                   ),
                             ],
                           ),
@@ -894,7 +1153,8 @@ class TournamentsWorkspaceView extends StatelessWidget {
                       ),
                     );
                   }),
-                  if (!t.isClosed && (onAddCategory != null || onAddEvent != null || onAddPlayers != null))
+                  if ((!t.isClosed && (widget.onAddCategory != null || widget.onAddEvent != null || widget.onAddPlayers != null)) ||
+                      (widget.canCreateTournament && widget.onToggleCloseTournament != null))
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                       child: Align(
@@ -903,26 +1163,50 @@ class TournamentsWorkspaceView extends StatelessWidget {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            if (onAddCategory != null)
+                            if (!t.isClosed && widget.onAddCategory != null)
                               OutlinedButton.icon(
                                 key: Key('btn_add_category_${t.id}'),
                                 icon: const Icon(Icons.category_outlined, size: 15),
                                 label: const Text('Add Category', style: TextStyle(fontSize: 12)),
-                                onPressed: () => onAddCategory!(t),
+                                onPressed: () => widget.onAddCategory!(t),
                               ),
-                            if (onAddEvent != null)
+                            if (!t.isClosed && widget.onAddEvent != null)
                               OutlinedButton.icon(
                                 key: Key('btn_add_event_${t.id}'),
                                 icon: const Icon(Icons.add_road, size: 15),
                                 label: const Text('Add Event', style: TextStyle(fontSize: 12)),
-                                onPressed: () => onAddEvent!(t),
+                                onPressed: () => widget.onAddEvent!(t),
                               ),
-                            if (onAddPlayers != null)
+                            if (!t.isClosed && widget.onAddPlayers != null)
                               OutlinedButton.icon(
                                 key: Key('btn_add_players_${t.id}'),
                                 icon: const Icon(Icons.person_add_outlined, size: 15),
                                 label: const Text('Add Players', style: TextStyle(fontSize: 12)),
-                                onPressed: () => onAddPlayers!(t),
+                                onPressed: () => widget.onAddPlayers!(t),
+                              ),
+                            if (!t.isClosed && widget.onOpenBulkOfficials != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_bulk_officials_${t.id}'),
+                                icon: const Icon(Icons.groups_outlined, size: 15),
+                                label: const Text('Bulk Officials', style: TextStyle(fontSize: 12)),
+                                onPressed: () => widget.onOpenBulkOfficials!(t),
+                              ),
+                            if (widget.canCreateTournament && widget.onToggleCloseTournament != null)
+                              OutlinedButton.icon(
+                                key: Key('btn_workspace_toggle_close_${t.id}'),
+                                icon: Icon(
+                                  t.isClosed ? Icons.lock_open : Icons.archive_outlined,
+                                  size: 15,
+                                  color: t.isClosed ? TrueLapColors.emeraldVerified : Colors.amber,
+                                ),
+                                label: Text(
+                                  t.isClosed ? 'Reopen' : 'Archive',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.isClosed ? TrueLapColors.emeraldVerified : Colors.amber,
+                                  ),
+                                ),
+                                onPressed: () => widget.onToggleCloseTournament!(t),
                               ),
                           ],
                         ),
@@ -934,6 +1218,8 @@ class TournamentsWorkspaceView extends StatelessWidget {
           }),
         ],
       ),
+    );
+      },
     );
   }
 }
@@ -1024,20 +1310,37 @@ class UnifiedResultsWorkspaceView extends StatelessWidget {
                       child: Text('No Standings Recorded Yet', style: TextStyle(color: TrueLapColors.textMuted)),
                     )
                   else
-                    ...combined.map((r) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: CircleAvatar(
-                            radius: 13,
-                            backgroundColor: r.rank <= 3 ? TrueLapColors.amberWarning : TrueLapColors.cardBorder,
-                            child: Text('${r.rank}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 11)),
+                    ...combined.map((r) {
+                      final medalColor = r.rank == 1
+                          ? TrueLapColors.goldMedal
+                          : (r.rank == 2
+                              ? TrueLapColors.silverMedal
+                              : (r.rank == 3 ? TrueLapColors.bronzeMedal : TrueLapColors.cardBorder));
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: medalColor,
+                          child: Text(
+                            '${r.rank}',
+                            style: TextStyle(
+                              color: r.rank <= 3 ? Colors.black : Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                            ),
                           ),
-                          title: Text('${r.participantName} (${r.teamName})', style: TextStyle(color: onSurface, fontSize: 13)),
-                          trailing: Text(
-                            r.formattedTime,
-                            style: const TextStyle(color: TrueLapColors.emeraldVerified, fontFamily: 'monospace', fontWeight: FontWeight.bold),
-                          ),
-                        )),
+                        ),
+                        title: Text(
+                          '${r.participantName} (${r.teamName})',
+                          style: TextStyle(color: onSurface, fontSize: 13, fontWeight: r.rank == 1 ? FontWeight.bold : FontWeight.w500),
+                        ),
+                        trailing: Text(
+                          r.formattedTime,
+                          style: const TextStyle(color: TrueLapColors.emeraldVerified, fontFamily: 'monospace', fontWeight: FontWeight.bold),
+                        ),
+                      );
+                    }),
                 ],
               ),
             ),
@@ -1089,14 +1392,49 @@ class UnifiedResultsWorkspaceView extends StatelessWidget {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(entry.teamName, style: TextStyle(color: onSurface, fontWeight: FontWeight.bold)),
-                          subtitle: Text('G: ${entry.gold}  •  S: ${entry.silver}  •  B: ${entry.bronze}', style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12)),
-                          trailing: Text('${entry.points} pts', style: const TextStyle(color: TrueLapColors.amberWarning, fontWeight: FontWeight.bold)),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 8,
+                              children: [
+                                _medalPill('G', entry.gold, TrueLapColors.goldMedal),
+                                _medalPill('S', entry.silver, TrueLapColors.silverMedal),
+                                _medalPill('B', entry.bronze, TrueLapColors.bronzeMedal),
+                              ],
+                            ),
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: TrueLapColors.amberWarning.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${entry.points} pts',
+                              style: const TextStyle(color: TrueLapColors.amberWarning, fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                          ),
                         )),
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _medalPill(String label, int count, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Text(
+        '$label: $count',
+        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold),
       ),
     );
   }

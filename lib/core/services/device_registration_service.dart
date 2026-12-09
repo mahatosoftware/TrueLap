@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, SocketException;
 import 'package:battery_plus/battery_plus.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:truelap/core/constants/app_constants.dart';
@@ -768,14 +769,21 @@ class FirestoreDeviceRegistrationBackend implements DeviceRegistrationBackend {
     int? batteryPercent,
     double? syncUncertaintyMs,
   }) async {
+    final docRef = _registrationsCol(eventId).doc(deviceId);
+    final existing = await docRef.get();
+    if (!existing.exists) {
+      // Never issue a partial set(merge: true) on a non-existent registration doc,
+      // as Firestore treats it as a create without required fields (PERMISSION_DENIED).
+      return;
+    }
     final now = DateTime.now().toIso8601String();
-    await _registrationsCol(eventId).doc(deviceId).set({
+    await docRef.update({
       'status': DeviceRegistrationStatus.active.name,
       'lastHeartbeatAt': now,
       'updatedAt': now,
       if (batteryPercent != null) 'batteryPercent': batteryPercent,
       if (syncUncertaintyMs != null) 'syncUncertaintyMs': syncUncertaintyMs,
-    }, SetOptions(merge: true));
+    });
   }
 
   @override
@@ -868,11 +876,86 @@ class FirestoreDeviceRegistrationBackend implements DeviceRegistrationBackend {
 class DeviceRegistrationService {
   final DeviceRegistrationBackend backend;
   final EventDeviceRolePolicy policy;
+  final String? Function()? authUidProvider;
+  final int maxRetries;
+  final Duration initialRetryDelay;
+  DiscoveredDeviceInfo? _cachedDeviceInfo;
 
   DeviceRegistrationService({
     DeviceRegistrationBackend? backend,
     this.policy = const EventDeviceRolePolicy(),
+    this.authUidProvider,
+    this.maxRetries = 3,
+    this.initialRetryDelay = const Duration(milliseconds: 250),
   }) : backend = backend ?? _createDefaultBackend();
+
+  String? get _resolvedAuthUid {
+    if (authUidProvider != null) return authUidProvider!();
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        return FirebaseAuth.instance.currentUser?.uid;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  bool get _isFirebaseAuthActive =>
+      authUidProvider != null || Firebase.apps.isNotEmpty;
+
+  static bool _isPermissionOrDomainError(Object error) {
+    if (error is DeviceRegistrationException) return true;
+    if (error is FirebaseException) {
+      return error.code == 'permission-denied' ||
+          error.code == 'unauthenticated' ||
+          error.code == 'invalid-argument' ||
+          error.code == 'failed-precondition';
+    }
+    final msg = error.toString().toLowerCase();
+    return msg.contains('permission-denied') ||
+        msg.contains('permission_denied') ||
+        msg.contains('unauthenticated');
+  }
+
+  static bool _isTransientError(Object error) {
+    if (_isPermissionOrDomainError(error)) return false;
+    if (error is SocketException || error is TimeoutException) return true;
+    if (error is FirebaseException) {
+      return error.code == 'unavailable' ||
+          error.code == 'deadline-exceeded' ||
+          error.code == 'aborted' ||
+          error.code == 'resource-exhausted';
+    }
+    final msg = error.toString().toLowerCase();
+    return msg.contains('unavailable') ||
+        msg.contains('timeout') ||
+        msg.contains('network');
+  }
+
+  Future<T> _executeWithBackoff<T>({
+    required String eventId,
+    required String operation,
+    required Future<T> Function() action,
+  }) async {
+    var attempt = 0;
+    var delay = initialRetryDelay;
+    while (true) {
+      try {
+        return await action();
+      } catch (e) {
+        final authState = _resolvedAuthUid != null ? 'authenticated' : 'unauthenticated';
+        final reason = e is FirebaseException ? e.code : e.runtimeType.toString();
+        debugPrint(
+          'DeviceRegistration[$operation] eventId=$eventId auth=$authState attempt=${attempt + 1} failed: $reason',
+        );
+        if (!_isTransientError(e) || attempt >= maxRetries) {
+          rethrow;
+        }
+        attempt++;
+        await Future<void>.delayed(delay);
+        delay *= 2;
+      }
+    }
+  }
 
   static DeviceRegistrationBackend _createDefaultBackend() {
     if (Firebase.apps.isNotEmpty) {
@@ -893,8 +976,11 @@ class DeviceRegistrationService {
         operatorName: operatorName,
       );
 
-  /// Discovers current physical device details.
-  Future<DiscoveredDeviceInfo> discoverCurrentDevice() async {
+  /// Discovers current physical device details (cached after first lookup).
+  Future<DiscoveredDeviceInfo> discoverCurrentDevice({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedDeviceInfo != null) {
+      return _cachedDeviceInfo!;
+    }
     final identity = await DeviceSessionRegistry.instance.getLocalDeviceIdentity();
     String platformName = kIsWeb ? 'web' : Platform.operatingSystem;
     String osVersion = '';
@@ -924,7 +1010,7 @@ class DeviceRegistrationService {
       batteryPct = await Battery().batteryLevel;
     } catch (_) {}
 
-    return DiscoveredDeviceInfo(
+    final discovered = DiscoveredDeviceInfo(
       deviceId: identity.deviceId,
       deviceName: identity.modelName,
       deviceModel: model,
@@ -933,6 +1019,8 @@ class DeviceRegistrationService {
       appVersion: AppConstants.appVersion,
       batteryPercent: batteryPct,
     );
+    _cachedDeviceInfo = discovered;
+    return discovered;
   }
 
   Stream<List<DeviceRegistration>> streamRegistrations(String eventId) =>
@@ -949,14 +1037,36 @@ class DeviceRegistrationService {
     required String actorUserId,
     String? operatorName,
   }) {
-    return backend.registerDeviceTransactional(
+    if (actorUserId.trim().isEmpty) {
+      throw const DeviceAuthorizationException(
+        'Authenticated user ID is required to register a device.',
+      );
+    }
+    if (_isFirebaseAuthActive) {
+      final authUid = _resolvedAuthUid;
+      if (authUid == null || authUid.isEmpty) {
+        throw const DeviceAuthorizationException(
+          'Firebase Authentication must be signed in before registering a device.',
+        );
+      }
+      if (actorUserId != authUid) {
+        throw const DeviceAuthorizationException(
+          'Cannot register a device on behalf of another user.',
+        );
+      }
+    }
+    return _executeWithBackoff(
       eventId: eventId,
-      raceId: raceId,
-      device: device,
-      role: role,
-      actorUserId: actorUserId,
-      operatorName: operatorName,
-      policy: policy,
+      operation: 'registerDevice',
+      action: () => backend.registerDeviceTransactional(
+        eventId: eventId,
+        raceId: raceId,
+        device: device,
+        role: role,
+        actorUserId: actorUserId,
+        operatorName: operatorName,
+        policy: policy,
+      ),
     );
   }
 

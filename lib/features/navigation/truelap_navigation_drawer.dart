@@ -5,6 +5,7 @@ import 'package:truelap/core/theme/app_theme.dart';
 /// All logical destinations organized across the 6 drawer sections (A–F).
 enum TrueLapNavDestination {
   // A. Tournament Workspace
+  myResponsibilities,
   tournamentDashboard,
   organizations,
   membersPermissions,
@@ -276,6 +277,7 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 children: [
                   _sectionHeader(context, 'A. TOURNAMENT WORKSPACE'),
+                  _navTile(context, TrueLapNavDestination.myResponsibilities, Icons.assignment_ind_outlined, 'My Responsibilities', key: const Key('drawer_item_my_responsibilities')),
                   _navTile(context, TrueLapNavDestination.tournamentDashboard, Icons.account_tree_outlined, 'Tournament Dashboard', key: const Key('drawer_item_tournaments')),
                   _navTile(context, TrueLapNavDestination.organizations, Icons.business_outlined, 'Organizations', key: const Key('drawer_item_organizations')),
                   if (_has(TournamentPermissions.manageMembers) || _has(TournamentPermissions.viewAuditLog))

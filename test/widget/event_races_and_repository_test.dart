@@ -240,10 +240,10 @@ void main() {
       // 2. Add Event post-wizard
       await tester.tap(find.byKey(Key('btn_add_event_${testEvent.id}')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('field_post_wizard_event_discipline')), '400m Sprint');
+      await tester.enterText(find.byKey(const Key('field_post_wizard_event_discipline')), '800m Run');
       await tester.tap(find.byKey(const Key('btn_confirm_add_event')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('400m Sprint'), findsOneWidget);
+      expect(find.textContaining('800m Run'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
 

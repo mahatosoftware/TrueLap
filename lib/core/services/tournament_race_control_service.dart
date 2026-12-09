@@ -93,6 +93,9 @@ class TournamentRaceControlController extends ChangeNotifier {
     return File('${dir.path}/truelap_tournament_state_v1.json');
   }
 
+  static Map<String, dynamic> _decodeRaceControlState(String raw) =>
+      jsonDecode(raw) as Map<String, dynamic>;
+
   /// Restores persisted tournaments and active race session from local storage.
   Future<void> restoreState() async {
     try {
@@ -100,7 +103,9 @@ class TournamentRaceControlController extends ChangeNotifier {
       if (!await file.exists()) return;
       final raw = await file.readAsString();
       if (raw.trim().isEmpty) return;
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final decoded = raw.length > 4096
+          ? await compute(_decodeRaceControlState, raw)
+          : _decodeRaceControlState(raw);
       final list = decoded['tournaments'] as List<dynamic>? ?? const [];
       _tournaments
         ..clear()
@@ -139,8 +144,8 @@ class TournamentRaceControlController extends ChangeNotifier {
     if (activateFirstHeat || _activeSession == null) {
       _activateFirstAvailableHeat(tournament, forceSwitch: true);
     }
-    await _persistState();
     notifyListeners();
+    await _persistState();
   }
 
   /// Duplicates an existing tournament configuration as a new independent tournament template.
@@ -236,6 +241,17 @@ class TournamentRaceControlController extends ChangeNotifier {
           return;
         }
       }
+    }
+    if (forceSwitch || _activeSession == null) {
+      _activeSession = RaceSessionContext(
+        tournamentId: tournament.id,
+        categoryId: '',
+        eventId: '',
+        roundId: '',
+        heatId: '',
+        isTimingActive: false,
+        updatedAt: DateTime.now(),
+      );
     }
   }
 

@@ -198,6 +198,8 @@ class Tournament {
   final Map<int, int> scoringRules;
   final bool isClosed;
   final DateTime? closedAt;
+  final String visibility; // 'organization' | 'private'
+  final String status; // 'active' | 'upcoming' | 'live' | 'completed' | 'archived' | 'deleted'
 
   static final Random _secureRandom = Random.secure();
   static const String _idAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -236,7 +238,13 @@ class Tournament {
     this.scoringRules = const {1: 10, 2: 7, 3: 5, 4: 3, 5: 1},
     this.isClosed = false,
     this.closedAt,
+    this.visibility = 'organization',
+    this.status = 'active',
   });
+
+  bool get isPrivate => visibility == 'private';
+  bool get isDeleted => status.toUpperCase() == 'DELETED';
+  bool get isArchived => isClosed || status == 'archived';
 
   Event toDomainEvent() => Event(
         id: id,
@@ -266,6 +274,8 @@ class Tournament {
     bool? isClosed,
     DateTime? closedAt,
     bool clearClosedAt = false,
+    String? visibility,
+    String? status,
   }) {
     return Tournament(
       id: id,
@@ -284,6 +294,8 @@ class Tournament {
       scoringRules: scoringRules ?? this.scoringRules,
       isClosed: isClosed ?? this.isClosed,
       closedAt: clearClosedAt ? null : (closedAt ?? this.closedAt),
+      visibility: visibility ?? this.visibility,
+      status: status ?? ((isClosed ?? this.isClosed) ? 'archived' : this.status),
     );
   }
 
@@ -304,22 +316,51 @@ class Tournament {
         'scoringRules': scoringRules.map((k, v) => MapEntry(k.toString(), v)),
         'isClosed': isClosed,
         if (closedAt != null) 'closedAt': closedAt!.toIso8601String(),
+        'visibility': visibility,
+        'status': isClosed ? 'archived' : status,
       };
 
+  static DateTime _parseDateTime(dynamic value, {DateTime? fallback}) {
+    if (value is DateTime) return value;
+    if (value is String) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) return parsed;
+    }
+    if (value != null) {
+      try {
+        final dynamic dt = (value as dynamic).toDate();
+        if (dt is DateTime) return dt;
+      } catch (_) {}
+    }
+    return fallback ?? DateTime.now();
+  }
+
+  static DateTime? _parseOptionalDateTime(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    try {
+      final dynamic dt = (value as dynamic).toDate();
+      if (dt is DateTime) return dt;
+    } catch (_) {}
+    return null;
+  }
+
   factory Tournament.fromJson(Map<String, dynamic> json) => Tournament(
-        id: json['id'] as String,
+        id: json['id'] as String? ?? '',
         orgId: json['orgId'] as String? ?? '',
         ownerId: json['ownerId'] as String? ?? 'user_director_01',
-        name: json['name'] as String,
+        name: json['name'] as String? ?? 'Untitled Tournament',
         venue: json['venue'] as String? ?? '',
-        laneCount: json['laneCount'] as int? ?? 8,
-        startDate: DateTime.parse(json['startDate'] as String),
-        endDate: DateTime.parse(json['endDate'] as String),
+        laneCount: (json['laneCount'] as num?)?.toInt() ?? 8,
+        startDate: _parseDateTime(json['startDate']),
+        endDate: _parseDateTime(json['endDate']),
         sessionPin: json['sessionPin'] as String? ?? Tournament.generateSessionPin(),
-        isClosed: json['isClosed'] as bool? ?? false,
-        closedAt: json['closedAt'] != null
-            ? DateTime.tryParse(json['closedAt'] as String)
-            : null,
+        isClosed: json['isClosed'] as bool? ?? (json['status'] == 'archived'),
+        closedAt: _parseOptionalDateTime(json['closedAt']),
+        visibility: json['visibility'] as String? ?? 'organization',
+        status: json['status'] as String? ??
+            ((json['isClosed'] as bool? ?? false) ? 'archived' : 'active'),
         categories: (json['categories'] as List<dynamic>?)
                 ?.map((c) => EventCategory.fromJson(c as Map<String, dynamic>))
                 .toList() ??

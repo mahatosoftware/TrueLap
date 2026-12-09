@@ -23,6 +23,10 @@ class TrueLapUserProfile {
   final UserRole role;
   final String? orgId;
   final List<String> permissions;
+  final String? lastActiveOrganizationId;
+  final String? lastActiveTournamentId;
+  final List<String> organizationIds;
+  final DateTime? lastContextUpdatedAt;
 
   const TrueLapUserProfile({
     required this.uid,
@@ -31,7 +35,38 @@ class TrueLapUserProfile {
     this.role = UserRole.viewer,
     this.orgId,
     this.permissions = const [],
+    this.lastActiveOrganizationId,
+    this.lastActiveTournamentId,
+    this.organizationIds = const [],
+    this.lastContextUpdatedAt,
   });
+
+  TrueLapUserProfile copyWith({
+    String? uid,
+    String? email,
+    String? displayName,
+    UserRole? role,
+    String? orgId,
+    List<String>? permissions,
+    String? lastActiveOrganizationId,
+    String? lastActiveTournamentId,
+    List<String>? organizationIds,
+    DateTime? lastContextUpdatedAt,
+  }) =>
+      TrueLapUserProfile(
+        uid: uid ?? this.uid,
+        email: email ?? this.email,
+        displayName: displayName ?? this.displayName,
+        role: role ?? this.role,
+        orgId: orgId ?? this.orgId,
+        permissions: permissions ?? this.permissions,
+        lastActiveOrganizationId:
+            lastActiveOrganizationId ?? this.lastActiveOrganizationId,
+        lastActiveTournamentId:
+            lastActiveTournamentId ?? this.lastActiveTournamentId,
+        organizationIds: organizationIds ?? this.organizationIds,
+        lastContextUpdatedAt: lastContextUpdatedAt ?? this.lastContextUpdatedAt,
+      );
 
   Map<String, dynamic> toJson() => {
     'uid': uid,
@@ -40,7 +75,22 @@ class TrueLapUserProfile {
     'role': role.name,
     'orgId': orgId,
     'permissions': permissions,
+    if (lastActiveOrganizationId != null)
+      'lastActiveOrganizationId': lastActiveOrganizationId,
+    if (lastActiveTournamentId != null)
+      'lastActiveTournamentId': lastActiveTournamentId,
+    if (organizationIds.isNotEmpty) 'organizationIds': organizationIds,
+    if (lastContextUpdatedAt != null)
+      'lastContextUpdatedAt': lastContextUpdatedAt!.toIso8601String(),
   };
+
+  static DateTime? _parseDateTime(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return raw;
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is String) return DateTime.tryParse(raw);
+    return null;
+  }
 
   factory TrueLapUserProfile.fromJson(Map<String, dynamic> json) => TrueLapUserProfile(
     uid: json['uid'] as String? ?? '',
@@ -55,6 +105,13 @@ class TrueLapUserProfile {
             ?.map((e) => e as String)
             .toList() ??
         const [],
+    lastActiveOrganizationId: json['lastActiveOrganizationId'] as String?,
+    lastActiveTournamentId: json['lastActiveTournamentId'] as String?,
+    organizationIds: (json['organizationIds'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const [],
+    lastContextUpdatedAt: _parseDateTime(json['lastContextUpdatedAt']),
   );
 }
 

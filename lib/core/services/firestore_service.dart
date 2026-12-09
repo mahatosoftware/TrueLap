@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/models/tournament_models.dart';
 
 class FirestoreService {
   final FirebaseFirestore? _injectedFirestore;
@@ -40,17 +44,348 @@ class FirestoreService {
     return Organization.fromJson(doc.data()!);
   }
 
-  Future<List<Organization>> fetchOrganizations() async {
+  Stream<Organization?> streamOrganization(String orgId) {
+    final firestore = _firestore;
+    if (firestore == null || orgId.isEmpty) return Stream.value(null);
+    return firestore
+        .collection('organizations')
+        .doc(orgId)
+        .snapshots()
+        .map((doc) => (doc.exists && doc.data() != null)
+            ? Organization.fromJson(doc.data()!)
+            : null);
+  }
+
+  Future<void> updateOrganizationActiveTournament(
+    String orgId,
+    String tournamentId,
+  ) async {
+    final firestore = _firestore;
+    if (firestore == null || orgId.isEmpty) return;
+    await firestore.collection('organizations').doc(orgId).set({
+      'activeTournamentId': tournamentId,
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Fetches saved navigation context from `users/{userId}`.
+  Future<Map<String, dynamic>?> getUserContext(String userId) async {
+    final firestore = _firestore;
+    if (firestore == null || userId.isEmpty) return null;
+    try {
+      final doc = await firestore.collection('users').doc(userId).get();
+      if (!doc.exists || doc.data() == null) return null;
+      return Map<String, dynamic>.from(doc.data()!);
+    } catch (e) {
+      debugPrint('getUserContext notice: $e');
+      return null;
+    }
+  }
+
+  /// Persists the user's last active organization, tournament, and org memberships
+  /// in `users/{userId}`.
+  Future<void> saveUserContext({
+    required String userId,
+    String? lastActiveOrganizationId,
+    String? lastActiveTournamentId,
+    List<String>? organizationIds,
+    bool clearOrganization = false,
+    bool clearTournament = false,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null || userId.isEmpty) return;
+    final payload = <String, dynamic>{
+      'uid': userId,
+      'userId': userId,
+      'lastContextUpdatedAt': DateTime.now().toIso8601String(),
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    if (clearOrganization) {
+      payload['lastActiveOrganizationId'] = '';
+      payload['orgId'] = null;
+    } else if (lastActiveOrganizationId != null) {
+      payload['lastActiveOrganizationId'] = lastActiveOrganizationId;
+      payload['orgId'] = lastActiveOrganizationId;
+    }
+    if (clearTournament) {
+      payload['lastActiveTournamentId'] = '';
+    } else if (lastActiveTournamentId != null) {
+      payload['lastActiveTournamentId'] = lastActiveTournamentId;
+    }
+    if (organizationIds != null) {
+      payload['organizationIds'] = organizationIds;
+    }
+    try {
+      await firestore
+          .collection('users')
+          .doc(userId)
+          .set(payload, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('saveUserContext notice: $e');
+    }
+  }
+
+  Future<List<Organization>> fetchOrganizations({String? userId}) async {
     final firestore = _firestore;
     if (firestore == null) return [];
-    try {
-      final snap = await firestore.collection('organizations').get();
-      return snap.docs
-          .map((doc) => Organization.fromJson(doc.data()))
-          .toList();
-    } catch (_) {
-      return [];
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : (Firebase.apps.isNotEmpty
+            ? (FirebaseAuth.instance.currentUser?.uid ?? '')
+            : '');
+    if (uid.isEmpty) return [];
+
+    final byId = <String, Organization>{};
+    final queries = <Future<QuerySnapshot<Map<String, dynamic>>?>>[
+      firestore.collection('organizations').where('memberIds', arrayContains: uid).get().then<QuerySnapshot<Map<String, dynamic>>?>((s) => s).catchError((Object e) {
+        debugPrint('fetchOrganizations memberIds query notice: $e');
+        return null;
+      }),
+      firestore.collection('organizations').where('adminIds', arrayContains: uid).get().then<QuerySnapshot<Map<String, dynamic>>?>((s) => s).catchError((Object e) {
+        debugPrint('fetchOrganizations adminIds query notice: $e');
+        return null;
+      }),
+      firestore.collection('organizations').where('createdBy', isEqualTo: uid).get().then<QuerySnapshot<Map<String, dynamic>>?>((s) => s).catchError((Object e) {
+        debugPrint('fetchOrganizations createdBy query notice: $e');
+        return null;
+      }),
+    ];
+
+    final snapshots = await Future.wait(queries);
+    for (final snap in snapshots) {
+      if (snap == null) continue;
+      for (final doc in snap.docs) {
+        try {
+          final data = Map<String, dynamic>.from(doc.data());
+          if ((data['id'] as String?)?.isNotEmpty != true) {
+            data['id'] = doc.id;
+          }
+          final org = Organization.fromJson(data);
+          if (org.id.isNotEmpty && org.status != 'deleted') {
+            byId[org.id] = org;
+          }
+        } catch (e) {
+          debugPrint('Skipping malformed org doc ${doc.id}: $e');
+        }
+      }
     }
+    return byId.values.toList();
+  }
+
+  Future<List<Organization>> searchOrganizations(String query) async {
+    final firestore = _firestore;
+    final trimmed = query.trim();
+    if (firestore == null || trimmed.isEmpty) return [];
+    final qLower = trimmed.toLowerCase();
+    final qUpper = trimmed.toUpperCase();
+    final byId = <String, Organization>{};
+
+    void addDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+      if (!doc.exists || doc.data() == null) return;
+      try {
+        final data = Map<String, dynamic>.from(doc.data()!);
+        if ((data['id'] as String?)?.isNotEmpty != true) {
+          data['id'] = doc.id;
+        }
+        final org = Organization.fromJson(data);
+        if (org.id.isNotEmpty && org.status != 'deleted' && !org.isPendingDelete) {
+          byId[org.id] = org;
+        }
+      } catch (e) {
+        debugPrint('Skipping malformed searched org ${doc.id}: $e');
+      }
+    }
+
+    try {
+      final futures = <Future<void>>[
+        firestore
+            .collection('organizations')
+            .where('status', isEqualTo: 'active')
+            .limit(25)
+            .get()
+            .then((snap) {
+          for (final doc in snap.docs) {
+            addDoc(doc);
+          }
+        }).catchError((Object e) {
+          debugPrint('searchOrganizations active list notice: $e');
+        }),
+        firestore
+            .collection('organizations')
+            .where('joinCode', isEqualTo: qUpper)
+            .limit(1)
+            .get()
+            .then((snap) {
+          for (final doc in snap.docs) {
+            addDoc(doc);
+          }
+        }).catchError((Object e) {
+          debugPrint('searchOrganizations joinCode notice: $e');
+        }),
+        if (!trimmed.contains('/'))
+          firestore.collection('organizations').doc(trimmed).get().then(addDoc).catchError((Object e) {
+            debugPrint('searchOrganizations doc notice: $e');
+          }),
+      ];
+      await Future.wait(futures);
+    } catch (e) {
+      debugPrint('searchOrganizations failed: $e');
+    }
+
+    return byId.values.where((org) {
+      return org.name.toLowerCase().contains(qLower) ||
+          org.type.toLowerCase().contains(qLower) ||
+          org.address.toLowerCase().contains(qLower) ||
+          org.id.toLowerCase().contains(qLower) ||
+          org.effectiveJoinCode.toLowerCase().contains(qLower);
+    }).toList();
+  }
+
+  /// Discovers active organizations by name, join code, or ID.
+  /// When [query] is empty, returns up to [limit] active organizations.
+  Future<List<Organization>> discoverOrganizations({
+    String query = '',
+    int limit = 25,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null) return [];
+    final trimmed = query.trim();
+    if (trimmed.isNotEmpty) {
+      return searchOrganizations(trimmed);
+    }
+    final snap = await firestore
+        .collection('organizations')
+        .where('status', isEqualTo: 'active')
+        .limit(limit)
+        .get();
+    final results = <Organization>[];
+    for (final doc in snap.docs) {
+      try {
+        final data = Map<String, dynamic>.from(doc.data());
+        if ((data['id'] as String?)?.isNotEmpty != true) {
+          data['id'] = doc.id;
+        }
+        final org = Organization.fromJson(data);
+        if (org.id.isNotEmpty &&
+            org.status != 'deleted' &&
+            !org.isPendingDelete) {
+          results.add(org);
+        }
+      } catch (e) {
+        debugPrint('Skipping malformed discovered org ${doc.id}: $e');
+      }
+    }
+    return results;
+  }
+
+  // -------------------------------------------------------------
+  // TOURNAMENTS (SCOPED BY ORGANIZATION)
+  // -------------------------------------------------------------
+  Future<void> saveTournament(Tournament tournament) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    await firestore
+        .collection('tournaments')
+        .doc(tournament.id)
+        .set(tournament.toJson(), SetOptions(merge: true));
+  }
+
+  List<Tournament> _parseOrgTournamentDocs(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    final parsed = <Tournament>[];
+    for (final doc in docs) {
+      try {
+        final data = Map<String, dynamic>.from(doc.data());
+        if ((data['id'] as String?)?.isNotEmpty != true) {
+          data['id'] = doc.id;
+        }
+        final t = Tournament.fromJson(data);
+        if (!t.isDeleted) {
+          parsed.add(t);
+        }
+      } catch (e) {
+        debugPrint('Skipping malformed tournament doc ${doc.id}: $e');
+      }
+    }
+    parsed.sort((a, b) => b.startDate.compareTo(a.startDate));
+    return parsed;
+  }
+
+  Future<List<Tournament>> fetchTournamentsForOrganization(String orgId) async {
+    final firestore = _firestore;
+    if (firestore == null || orgId.isEmpty) return [];
+    try {
+      final snap = await firestore
+          .collection('tournaments')
+          .where('orgId', isEqualTo: orgId)
+          .get();
+      return _parseOrgTournamentDocs(snap.docs);
+    } catch (e) {
+      debugPrint('fetchTournamentsForOrganization primary query failed for $orgId: $e');
+      // Non-admin org members can only list organization-visible tournaments
+      // due to Firestore's static query rule evaluation.
+      try {
+        final snap = await firestore
+            .collection('tournaments')
+            .where('orgId', isEqualTo: orgId)
+            .where('visibility', isEqualTo: 'organization')
+            .get();
+        return _parseOrgTournamentDocs(snap.docs);
+      } catch (e2) {
+        debugPrint('fetchTournamentsForOrganization fallback failed for $orgId: $e2');
+        return [];
+      }
+    }
+  }
+
+  Stream<List<Tournament>> streamTournamentsForOrganization(String orgId) {
+    final firestore = _firestore;
+    if (firestore == null || orgId.isEmpty) return Stream.value([]);
+    late final StreamController<List<Tournament>> controller;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? primarySub;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fallbackSub;
+
+    void startFallback() {
+      fallbackSub?.cancel();
+      fallbackSub = firestore
+          .collection('tournaments')
+          .where('orgId', isEqualTo: orgId)
+          .where('visibility', isEqualTo: 'organization')
+          .snapshots()
+          .listen(
+            (snap) {
+              if (!controller.isClosed) {
+                controller.add(_parseOrgTournamentDocs(snap.docs));
+              }
+            },
+            onError: (_) {
+              if (!controller.isClosed) controller.add(const []);
+            },
+          );
+    }
+
+    controller = StreamController<List<Tournament>>.broadcast(
+      onListen: () {
+        primarySub = firestore
+            .collection('tournaments')
+            .where('orgId', isEqualTo: orgId)
+            .snapshots()
+            .listen(
+              (snap) {
+                if (!controller.isClosed) {
+                  controller.add(_parseOrgTournamentDocs(snap.docs));
+                }
+              },
+              onError: (_) => startFallback(),
+            );
+      },
+      onCancel: () async {
+        await primarySub?.cancel();
+        await fallbackSub?.cancel();
+      },
+    );
+    return controller.stream;
   }
 
   Stream<List<OrganizationMember>> streamOrganizationMembers(String orgId) {
@@ -514,13 +849,14 @@ class FirestoreService {
     final resultRef = firestore.collection('official_results').doc(result.id);
     batch.set(resultRef, result.toJson(), SetOptions(merge: true));
 
-    // 2. Update Race State to PUBLISHED
+    // 2. Update Race State to PUBLISHED (merge so missing race doc does not fail batch)
     final raceRef = firestore.collection('races').doc(result.raceId);
-    batch.update(raceRef, {
+    batch.set(raceRef, {
+      'id': result.raceId,
       'state': RaceLifecycleState.published.name,
       'publishedResultId': result.id,
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    }, SetOptions(merge: true));
 
     // 3. Append immutable audit log
     final auditRef = firestore.collection('audit_logs').doc();
