@@ -82,7 +82,6 @@ class TrueLapNavigationDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final headerBg = isDark ? TrueLapColors.darkBackground : theme.colorScheme.surfaceContainerHighest;
 
     return Drawer(
       backgroundColor: isDark ? TrueLapColors.darkSurface : theme.colorScheme.surface,
@@ -94,24 +93,31 @@ class TrueLapNavigationDrawer extends StatelessWidget {
       child: SafeArea(
         child: Column(
           children: [
-            // Active Tournament Header
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
-              decoration: BoxDecoration(
-                color: headerBg,
-                border: Border(
-                  bottom: BorderSide(color: isDark ? TrueLapColors.cardBorder : theme.dividerColor),
+              // Modern Deep Navy to Primary Blue Sports-Tech Header
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 18, 12, 16),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [TrueLapColors.deepNavy, TrueLapColors.primaryBlue],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  border: Border(
+                    bottom: BorderSide(color: TrueLapColors.secondaryTeal, width: 3),
+                  ),
                 ),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
+                      const Icon(Icons.directions_run_rounded, color: Colors.white, size: 20),
+                      const SizedBox(width: 6),
                       const Text(
                         'TRUE LAP',
                         style: TextStyle(
+                          color: Colors.white,
                           fontWeight: FontWeight.w900,
                           fontSize: 16,
                           letterSpacing: 1.0,
@@ -121,13 +127,13 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: TrueLapColors.electricBlue.withValues(alpha: 0.2),
+                          color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
                           'PRO',
                           style: TextStyle(
-                            color: TrueLapColors.cyanAccent,
+                            color: Colors.white,
                             fontWeight: FontWeight.bold,
                             fontSize: 10,
                           ),
@@ -140,16 +146,20 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                     activeTournamentName,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Flexible(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(
-                            color: TrueLapColors.emeraldVerified.withValues(alpha: 0.16),
+                            color: Colors.white.withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: const Text(
@@ -157,7 +167,7 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: TrueLapColors.emeraldVerified,
+                              color: Colors.white,
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                             ),
@@ -168,13 +178,14 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                       TextButton.icon(
                         key: const Key('btn_drawer_switch_tournament'),
                         style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         onPressed: () => onSelect(TrueLapNavDestination.switchTournament),
-                        icon: const Icon(Icons.swap_horiz, size: 16),
-                        label: const Text('Switch', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        icon: const Icon(Icons.swap_horiz, size: 16, color: Colors.white),
+                        label: const Text('Switch', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
                       ),
                       if (_has(TournamentPermissions.archiveTournament)) ...[
                         const SizedBox(width: 4),

@@ -27,18 +27,40 @@ class _CentralParticipantRegistryScreenState extends State<CentralParticipantReg
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: TrueLapColors.darkBackground,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: Text('${widget.organizationName} — Participant Registry'),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: TrueLapColors.softTint(
+                  context,
+                  TrueLapColors.indigo,
+                  lightPastel: TrueLapColors.pastelIndigo,
+                ),
+                borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+              ),
+              child: const Icon(Icons.groups_rounded, color: TrueLapColors.indigo, size: 17),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${widget.organizationName} — Participant Registry',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Bulk Import CSV',
-            icon: const Icon(Icons.upload_file, color: TrueLapColors.cyanAccent),
+            icon: const Icon(Icons.upload_file, color: TrueLapColors.indigo),
             onPressed: () => _showBulkImportDialog(context),
           ),
           IconButton(
             tooltip: 'Add Single Athlete',
-            icon: const Icon(Icons.person_add, color: TrueLapColors.emeraldVerified),
+            icon: const Icon(Icons.person_add, color: TrueLapColors.freshGreen),
             onPressed: () => _showAddParticipantDialog(context),
           ),
         ],

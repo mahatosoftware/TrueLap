@@ -67,6 +67,7 @@ class DeviceSummaryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final width = MediaQuery.of(context).size.width;
     final crossAxisCount = width >= 900 ? 4 : 2;
 
@@ -87,14 +88,14 @@ class DeviceSummaryGrid extends StatelessWidget {
         label: 'Offline',
         value: '$offlineCount',
         icon: Icons.portable_wifi_off,
-        color: offlineCount > 0 ? TrueLapColors.falseStartRed : TrueLapColors.textMuted,
+        color: offlineCount > 0 ? TrueLapColors.falseStartRed : colorScheme.onSurfaceVariant,
       ),
       _SummaryTile(
         label: 'Available Roles',
         value: '$availableRolesCount',
         subtitle: hasStarterAssigned ? 'Starter Locked' : 'Starter Open',
         icon: Icons.badge,
-        color: hasStarterAssigned ? TrueLapColors.cyanAccent : TrueLapColors.amberWarning,
+        color: hasStarterAssigned ? colorScheme.primary : TrueLapColors.amberWarning,
       ),
     ];
 
@@ -127,18 +128,21 @@ class _SummaryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: TrueLapColors.darkCard,
+        color: isDark ? TrueLapColors.darkCard : colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: TrueLapColors.softBorder(context, color)),
       ),
       child: Row(
         children: [
           CircleAvatar(
             radius: 18,
-            backgroundColor: color.withValues(alpha: 0.16),
+            backgroundColor: TrueLapColors.softTint(context, color),
             child: Icon(icon, color: color, size: 18),
           ),
           const SizedBox(width: 10),
@@ -149,15 +153,15 @@ class _SummaryTile extends StatelessWidget {
               children: [
                 Text(
                   value,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
-                    color: Colors.white,
+                    color: colorScheme.onSurface,
                   ),
                 ),
                 Text(
                   subtitle ?? label,
-                  style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -189,12 +193,15 @@ class StarterDeviceSpotlightCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final s = starter;
     final timeFmt = DateFormat('HH:mm:ss');
 
     return Card(
       key: const Key('card_starter_spotlight'),
-      color: const Color(0xFF132038),
+      color: isDark ? TrueLapColors.darkCard : colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
@@ -208,22 +215,22 @@ class StarterDeviceSpotlightCard extends StatelessWidget {
             ? Row(
                 children: [
                   CircleAvatar(
-                    backgroundColor: TrueLapColors.amberWarning.withValues(alpha: 0.2),
+                    backgroundColor: TrueLapColors.softTint(context, TrueLapColors.amberWarning),
                     child: const Icon(Icons.sports_score, color: TrueLapColors.amberWarning),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Starter Device Not Assigned',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: colorScheme.onSurface),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
                           'Singleton role: exactly 1 Starter Device controls T0 timing.',
-                          style: TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+                          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
                         ),
                       ],
                     ),
@@ -268,12 +275,12 @@ class StarterDeviceSpotlightCard extends StatelessWidget {
                               s.operatorName != null && s.operatorName!.isNotEmpty
                                   ? '${s.operatorName} • ${s.deviceName}'
                                   : s.deviceName,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: colorScheme.onSurface),
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
                               '${s.deviceModel} • Last Heartbeat: ${timeFmt.format(s.lastHeartbeatAt)}',
-                              style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                              style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
@@ -323,6 +330,10 @@ class DeviceRoleSelectorGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     return Column(
       children: DeviceRoleRegistry.allRoles.map((spec) {
         final count = assignedCounts[spec.role] ?? 0;
@@ -333,15 +344,15 @@ class DeviceRoleSelectorGrid extends StatelessWidget {
         return Card(
           key: Key('role_card_${spec.role.name}'),
           color: isSelected
-              ? TrueLapColors.electricBlue.withValues(alpha: 0.22)
-              : TrueLapColors.darkCard,
+              ? TrueLapColors.softTint(context, colorScheme.primary)
+              : (isDark ? TrueLapColors.darkCard : colorScheme.surface),
           margin: const EdgeInsets.only(bottom: 8),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
               color: isSelected
-                  ? TrueLapColors.cyanAccent
-                  : (isFull ? TrueLapColors.falseStartRed.withValues(alpha: 0.5) : const Color(0xFF334155)),
+                  ? colorScheme.primary
+                  : (isFull ? TrueLapColors.softBorder(context, TrueLapColors.falseStartRed) : colorScheme.outlineVariant),
               width: isSelected ? 1.8 : 1.0,
             ),
           ),
@@ -354,11 +365,11 @@ class DeviceRoleSelectorGrid extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     backgroundColor: isSelected
-                        ? TrueLapColors.cyanAccent.withValues(alpha: 0.25)
-                        : TrueLapColors.electricBlue.withValues(alpha: 0.15),
+                        ? colorScheme.primary.withValues(alpha: 0.22)
+                        : TrueLapColors.softTint(context, colorScheme.primary),
                     child: Icon(
                       spec.icon,
-                      color: isSelected ? TrueLapColors.cyanAccent : TrueLapColors.electricBlue,
+                      color: colorScheme.primary,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -371,10 +382,10 @@ class DeviceRoleSelectorGrid extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 spec.displayName,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
-                                  color: Colors.white,
+                                  color: colorScheme.onSurface,
                                 ),
                               ),
                             ),
@@ -402,7 +413,7 @@ class DeviceRoleSelectorGrid extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           spec.shortDescription,
-                          style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                          style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                         ),
                       ],
                     ),
@@ -442,6 +453,9 @@ class RegisteredDeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final spec = DeviceRoleRegistry.specFor(registration.role);
     final health = registration.healthAt(now);
     final dateFmt = DateFormat('MMM d, HH:mm');
@@ -451,12 +465,12 @@ class RegisteredDeviceCard extends StatelessWidget {
 
     return Card(
       key: Key('reg_device_card_${registration.deviceId}'),
-      color: TrueLapColors.darkCard,
+      color: isDark ? TrueLapColors.darkCard : colorScheme.surface,
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: isCurrentDevice ? TrueLapColors.cyanAccent.withValues(alpha: 0.6) : const Color(0xFF334155),
+          color: isCurrentDevice ? colorScheme.primary.withValues(alpha: 0.6) : colorScheme.outlineVariant,
         ),
       ),
       child: Padding(
@@ -467,8 +481,8 @@ class RegisteredDeviceCard extends StatelessWidget {
             Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: TrueLapColors.electricBlue.withValues(alpha: 0.16),
-                  child: Icon(spec.icon, color: TrueLapColors.electricBlue),
+                  backgroundColor: TrueLapColors.softTint(context, colorScheme.primary),
+                  child: Icon(spec.icon, color: colorScheme.primary),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -480,7 +494,7 @@ class RegisteredDeviceCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               '$personText • ${spec.displayName}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: colorScheme.onSurface),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -489,12 +503,12 @@ class RegisteredDeviceCard extends StatelessWidget {
                               margin: const EdgeInsets.only(left: 6),
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: TrueLapColors.cyanAccent.withValues(alpha: 0.2),
+                                color: TrueLapColors.softTint(context, colorScheme.primary),
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Text(
+                              child: Text(
                                 'THIS DEVICE',
-                                style: TextStyle(fontSize: 9, color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold),
+                                style: TextStyle(fontSize: 9, color: colorScheme.primary, fontWeight: FontWeight.bold),
                               ),
                             ),
                         ],
@@ -502,7 +516,7 @@ class RegisteredDeviceCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         '${registration.deviceName} (${registration.deviceModel})',
-                        style: const TextStyle(fontSize: 12, color: Colors.white70),
+                        style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -519,20 +533,20 @@ class RegisteredDeviceCard extends StatelessWidget {
               children: [
                 Text(
                   'Registered: ${dateFmt.format(registration.registeredAt)}',
-                  style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                 ),
                 Text(
                   'Last Active: ${dateFmt.format(registration.lastHeartbeatAt)}',
-                  style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                 ),
                 Text(
                   'v${registration.appVersion}',
-                  style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                 ),
                 if (registration.raceId != null)
                   Text(
                     'Race: ${registration.raceId}',
-                    style: const TextStyle(fontSize: 11, color: TrueLapColors.cyanAccent),
+                    style: TextStyle(fontSize: 11, color: colorScheme.primary),
                   ),
               ],
             ),

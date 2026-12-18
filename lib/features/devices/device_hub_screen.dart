@@ -301,12 +301,14 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: TrueLapColors.darkBackground,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
+          final theme = Theme.of(ctx);
+          final colorScheme = theme.colorScheme;
+          final isDark = theme.brightness == Brightness.dark;
           final dev = _discoveredDevice ??
               DiscoveredDeviceInfo(
                 deviceId: DeviceSessionRegistry.instance.cachedIdentity.deviceId,
@@ -338,14 +340,14 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Register Device to Race',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: colorScheme.onSurface),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white70),
+                        icon: Icon(Icons.close, color: colorScheme.onSurfaceVariant),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -356,21 +358,21 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: TrueLapColors.darkCard,
+                      color: isDark ? TrueLapColors.darkCard : colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF334155)),
+                      border: Border.all(color: colorScheme.outlineVariant),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'STEP 1 • DISCOVER DEVICE',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: TrueLapColors.cyanAccent),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: colorScheme.primary),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           'ID: ${dev.deviceId} • ${dev.platform.toUpperCase()} ${dev.osVersion} • v${dev.appVersion}',
-                          style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                          style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
                         ),
                         if (alreadyReg.isNotEmpty) ...[
                           const SizedBox(height: 6),
@@ -383,7 +385,6 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                         TextField(
                           key: const Key('input_reg_operator_name'),
                           controller: operatorCtrl,
-                          style: const TextStyle(color: Colors.white),
                           decoration: const InputDecoration(
                             labelText: 'Person / Official Name',
                             border: OutlineInputBorder(),
@@ -394,7 +395,6 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                         TextField(
                           key: const Key('input_reg_device_name'),
                           controller: nameCtrl,
-                          style: const TextStyle(color: Colors.white),
                           decoration: const InputDecoration(
                             labelText: 'Device Name',
                             border: OutlineInputBorder(),
@@ -407,9 +407,9 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                   const SizedBox(height: 14),
 
                   // STEP 2: SELECT ROLE
-                  const Text(
+                  Text(
                     'STEP 2 • SELECT DEVICE ROLE (EXACTLY ONE)',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: TrueLapColors.cyanAccent),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: colorScheme.primary),
                   ),
                   const SizedBox(height: 8),
                   DeviceRoleSelectorGrid(
@@ -551,41 +551,41 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: const Text('Replace Starter Device?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Deactivate "${currentStarter?.deviceName ?? "Current Starter"}" and promote this device as the sole active Starter Device?',
-              style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: operatorCtrl,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(labelText: 'New Starter Official Name', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: nameCtrl,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(labelText: 'New Starter Device Name', border: OutlineInputBorder()),
+      builder: (ctx) {
+        final colorScheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: Text('Replace Starter Device?', style: TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Deactivate "${currentStarter?.deviceName ?? "Current Starter"}" and promote this device as the sole active Starter Device?',
+                style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: operatorCtrl,
+                decoration: const InputDecoration(labelText: 'New Starter Official Name', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'New Starter Device Name', border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              key: const Key('btn_confirm_replace_starter'),
+              style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.amberWarning, foregroundColor: Colors.black),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Replace Starter', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            key: const Key('btn_confirm_replace_starter'),
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.amberWarning, foregroundColor: Colors.black),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Replace Starter', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirmed != true) return;
@@ -657,12 +657,13 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: TrueLapColors.darkCard,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => SingleChildScrollView(
+        builder: (ctx, setSheetState) {
+          final colorScheme = Theme.of(ctx).colorScheme;
+          return SingleChildScrollView(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
@@ -676,15 +677,15 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Pair Physical Device',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: colorScheme.onSurface),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white70),
+                    icon: Icon(Icons.close, color: colorScheme.onSurfaceVariant),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
@@ -693,7 +694,6 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
               TextField(
                 key: const Key('input_device_operator'),
                 controller: operatorCtrl,
-                style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
                   labelText: 'Person / Official Name',
                   border: OutlineInputBorder(),
@@ -704,7 +704,6 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
               TextField(
                 key: const Key('input_device_name'),
                 controller: nameCtrl,
-                style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
                   labelText: 'Device Name / Track Position',
                   border: OutlineInputBorder(),
@@ -716,7 +715,6 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                 key: const Key('dropdown_device_role'),
                 value: selectedRole,
                 isExpanded: true,
-                dropdownColor: TrueLapColors.darkCard,
                 decoration: const InputDecoration(
                   labelText: 'Device Track Role',
                   border: OutlineInputBorder(),
@@ -736,7 +734,6 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                 key: const Key('dropdown_connection_type'),
                 value: selectedConnection,
                 isExpanded: true,
-                dropdownColor: TrueLapColors.darkCard,
                 decoration: const InputDecoration(
                   labelText: 'Network Connection',
                   border: OutlineInputBorder(),
@@ -755,6 +752,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                 key: const Key('btn_confirm_add_device'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: TrueLapColors.electricBlue,
+                  foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 icon: const Icon(Icons.link, color: Colors.white),
@@ -821,7 +819,8 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
               ),
             ],
           ),
-        ),
+        );
+        },
       ),
     );
   }
@@ -831,23 +830,22 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: Text(reg.deviceName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: Text(reg.deviceName, style: TextStyle(color: Theme.of(ctx).colorScheme.onSurface, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _detailRow('Device ID', reg.deviceId),
-            _detailRow('Model', reg.deviceModel),
-            _detailRow('Role', DeviceRoleRegistry.specFor(reg.role).displayName),
-            _detailRow('Official', reg.operatorName ?? 'Unassigned'),
-            _detailRow('Status', reg.status.name.toUpperCase()),
-            _detailRow('Platform', '${reg.platform} ${reg.osVersion}'),
-            _detailRow('App Version', reg.appVersion),
-            _detailRow('Event ID', reg.eventId),
-            if (reg.raceId != null) _detailRow('Race ID', reg.raceId!),
-            _detailRow('Registered', fmt.format(reg.registeredAt)),
-            _detailRow('Last Heartbeat', fmt.format(reg.lastHeartbeatAt)),
+            _detailRow(ctx, 'Device ID', reg.deviceId),
+            _detailRow(ctx, 'Model', reg.deviceModel),
+            _detailRow(ctx, 'Role', DeviceRoleRegistry.specFor(reg.role).displayName),
+            _detailRow(ctx, 'Official', reg.operatorName ?? 'Unassigned'),
+            _detailRow(ctx, 'Status', reg.status.name.toUpperCase()),
+            _detailRow(ctx, 'Platform', '${reg.platform} ${reg.osVersion}'),
+            _detailRow(ctx, 'App Version', reg.appVersion),
+            _detailRow(ctx, 'Event ID', reg.eventId),
+            if (reg.raceId != null) _detailRow(ctx, 'Race ID', reg.raceId!),
+            _detailRow(ctx, 'Registered', fmt.format(reg.registeredAt)),
+            _detailRow(ctx, 'Last Heartbeat', fmt.format(reg.lastHeartbeatAt)),
           ],
         ),
         actions: [
@@ -857,7 +855,8 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
     );
   }
 
-  Widget _detailRow(String k, String v) {
+  Widget _detailRow(BuildContext context, String k, String v) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -865,10 +864,10 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
         children: [
           SizedBox(
             width: 105,
-            child: Text('$k:', style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12)),
+            child: Text('$k:', style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12)),
           ),
           Expanded(
-            child: Text(v, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+            child: Text(v, style: TextStyle(color: colorScheme.onSurface, fontSize: 12, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -881,8 +880,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: TrueLapColors.darkSurface,
-          title: Text('Change Role: ${reg.deviceName}', style: const TextStyle(color: Colors.white, fontSize: 16)),
+          title: Text('Change Role: ${reg.deviceName}', style: TextStyle(color: Theme.of(ctx).colorScheme.onSurface, fontSize: 16)),
           content: SingleChildScrollView(
             child: DeviceRoleSelectorGrid(
               selectedRole: nextRole,
@@ -923,22 +921,24 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
   Future<void> _confirmAndDisconnect(DeviceRegistration reg) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: const Text('Disconnect Device?', style: TextStyle(color: Colors.white)),
-        content: Text(
-          'Mark "${reg.deviceName}" offline? Its role assignment will remain reserved.',
-          style: const TextStyle(color: TrueLapColors.textMuted),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.amberWarning, foregroundColor: Colors.black),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Disconnect'),
+      builder: (ctx) {
+        final colorScheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: Text('Disconnect Device?', style: TextStyle(color: colorScheme.onSurface)),
+          content: Text(
+            'Mark "${reg.deviceName}" offline? Its role assignment will remain reserved.',
+            style: TextStyle(color: colorScheme.onSurfaceVariant),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.amberWarning, foregroundColor: Colors.black),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Disconnect'),
+            ),
+          ],
+        );
+      },
     );
     if (ok != true) return;
     try {
@@ -960,22 +960,24 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
   Future<void> _confirmAndRemove(DeviceRegistration reg) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: const Text('Remove Registration?', style: TextStyle(color: Colors.white)),
-        content: Text(
-          'Permanently remove "${reg.deviceName}" (${DeviceRoleRegistry.specFor(reg.role).displayName}) from this event?',
-          style: const TextStyle(color: TrueLapColors.textMuted),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.falseStartRed),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
+      builder: (ctx) {
+        final colorScheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: Text('Remove Registration?', style: TextStyle(color: colorScheme.onSurface)),
+          content: Text(
+            'Permanently remove "${reg.deviceName}" (${DeviceRoleRegistry.specFor(reg.role).displayName}) from this event?',
+            style: TextStyle(color: colorScheme.onSurfaceVariant),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.falseStartRed, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Remove'),
+            ),
+          ],
+        );
+      },
     );
     if (ok != true) return;
     try {
@@ -997,14 +999,17 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final now = DateTime.now();
     final allRegs = _allDisplayRegistrations;
     final onlineCount = allRegs.where((r) => r.healthAt(now) == DeviceHealthState.online).length;
     final offlineCount = allRegs.where((r) => r.healthAt(now) == DeviceHealthState.offline).length;
     final starter = _activeStarter;
+    final networkAccent = _networkManager.isWifiActive ? TrueLapColors.emeraldVerified : colorScheme.primary;
 
     return Scaffold(
-      backgroundColor: TrueLapColors.darkBackground,
       appBar: AppBar(
         title: const Text('TrueLap Device Hub'),
         actions: [
@@ -1032,13 +1037,16 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
           children: [
             // PIN & QR Enrollment Card
             Card(
-              color: TrueLapColors.darkCard,
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
                     Container(
-                      color: Colors.white,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: colorScheme.outlineVariant),
+                      ),
                       padding: const EdgeInsets.all(6),
                       child: QrImageView(
                         data: 'truelap://enroll?pin=${widget.sessionPin}',
@@ -1051,9 +1059,9 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'GLOBAL SESSION PIN',
-                            style: TextStyle(color: TrueLapColors.textMuted, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
+                            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
                           ),
                           const SizedBox(height: 4),
                           FittedBox(
@@ -1061,7 +1069,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                             alignment: Alignment.centerLeft,
                             child: Text(
                               widget.sessionPin,
-                              style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: TrueLapColors.electricBlue, letterSpacing: 3.5),
+                              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: colorScheme.primary, letterSpacing: 3.5),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -1083,8 +1091,8 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                               OutlinedButton.icon(
                                 key: const Key('btn_scan_qr_hub'),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: TrueLapColors.cyanAccent,
-                                  side: const BorderSide(color: TrueLapColors.cyanAccent),
+                                  foregroundColor: colorScheme.primary,
+                                  side: BorderSide(color: colorScheme.primary),
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                 ),
                                 icon: const Icon(Icons.qr_code_scanner, size: 16),
@@ -1116,9 +1124,9 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
             const SizedBox(height: 14),
 
             // A. DEVICE SUMMARY CARDS
-            const Text(
+            Text(
               'DEVICE SUMMARY',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: TrueLapColors.textMuted),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
             DeviceSummaryGrid(
@@ -1131,9 +1139,9 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
             const SizedBox(height: 16),
 
             // C. STARTER DEVICE SINGLETON SPOTLIGHT CARD
-            const Text(
+            Text(
               'STARTER DEVICE (STRICT SINGLETON)',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: TrueLapColors.textMuted),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
             if (_isRegistering) const LinearProgressIndicator(),
@@ -1150,12 +1158,10 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
+                color: isDark ? TrueLapColors.darkCard : colorScheme.surface,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: _networkManager.isWifiActive
-                      ? TrueLapColors.emeraldVerified.withValues(alpha: 0.4)
-                      : TrueLapColors.electricBlue.withValues(alpha: 0.4),
+                  color: TrueLapColors.softBorder(context, networkAccent),
                 ),
               ),
               child: Column(
@@ -1165,14 +1171,14 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                     children: [
                       Icon(
                         _networkManager.isWifiActive ? Icons.wifi : Icons.signal_cellular_alt,
-                        color: _networkManager.isWifiActive ? TrueLapColors.emeraldVerified : TrueLapColors.cyanAccent,
+                        color: networkAccent,
                         size: 18,
                       ),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Hybrid Network Routing',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: colorScheme.onSurface),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -1180,7 +1186,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                         child: Text(
                           _networkManager.channelBadgeLabel,
                           style: TextStyle(
-                            color: _networkManager.isWifiActive ? TrueLapColors.emeraldVerified : Colors.cyanAccent,
+                            color: networkAccent,
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
                           ),
@@ -1206,24 +1212,23 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
             const SizedBox(height: 16),
 
             // THIS DEVICE (HOST CLOCK MASTER)
-            const Text(
+            Text(
               'THIS DEVICE (HOST CLOCK MASTER)',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: TrueLapColors.textMuted),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
             Card(
-              color: const Color(0xFF1E293B),
               child: ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: TrueLapColors.cyanAccent,
-                  child: Icon(Icons.computer, color: Colors.black),
+                leading: CircleAvatar(
+                  backgroundColor: TrueLapColors.softTint(context, colorScheme.primary),
+                  child: Icon(Icons.computer, color: colorScheme.primary),
                 ),
                 title: Row(
                   children: [
-                    const Flexible(
+                    Flexible(
                       child: Text(
                         'THIS DEVICE',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: colorScheme.onSurface),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1232,16 +1237,16 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: TrueLapColors.cyanAccent.withValues(alpha: 0.2),
+                        color: TrueLapColors.softTint(context, colorScheme.primary),
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: const Text('MASTER', style: TextStyle(fontSize: 9, color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold)),
+                      child: Text('MASTER', style: TextStyle(fontSize: 9, color: colorScheme.primary, fontWeight: FontWeight.bold)),
                     ),
                   ],
                 ),
                 subtitle: Text(
                   '${_discoveredDevice?.deviceName ?? "Host Console"} • Battery: ${_discoveredDevice?.batteryPercent ?? 100}%',
-                  style: const TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
                 ),
               ),
             ),
@@ -1254,7 +1259,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
                 Expanded(
                   child: Text(
                     'REGISTERED DEVICES (${allRegs.length})',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: TrueLapColors.textMuted),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0, color: colorScheme.onSurfaceVariant),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -1273,22 +1278,21 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
               ),
             if (allRegs.isEmpty)
               Card(
-                color: TrueLapColors.darkCard,
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     children: [
-                      const Icon(Icons.devices_other, size: 42, color: TrueLapColors.textMuted),
+                      Icon(Icons.devices_other, size: 42, color: colorScheme.onSurfaceVariant),
                       const SizedBox(height: 10),
-                      const Text(
+                      Text(
                         'No Trackside Devices Registered',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: colorScheme.onSurface),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Tap "Register This Device" or "Pair Device" to assign a race role.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+                        style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -1313,6 +1317,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
               key: const Key('btn_proceed_starter'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: TrueLapColors.emeraldVerified,
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
               ),
               onPressed: widget.onProceedToStarter,
@@ -1333,16 +1338,21 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
   }
 
   Widget _buildRoutingChip(NetworkRoutingStrategy strategy, String label) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final isSelected = _networkManager.strategy == strategy;
     return GestureDetector(
       onTap: () => _networkManager.setStrategy(strategy),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: isSelected ? TrueLapColors.electricBlue : const Color(0xFF0F172A),
+          color: isSelected
+              ? colorScheme.primary
+              : (isDark ? TrueLapColors.darkBackground : colorScheme.surfaceContainerHighest),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? TrueLapColors.cyanAccent : const Color(0xFF334155),
+            color: isSelected ? colorScheme.primary : colorScheme.outlineVariant,
             width: 0.8,
           ),
         ),
@@ -1351,7 +1361,7 @@ class _DeviceHubScreenState extends State<DeviceHubScreen> {
           style: TextStyle(
             fontSize: 10,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            color: isSelected ? Colors.white : TrueLapColors.textMuted,
+            color: isSelected ? colorScheme.onPrimary : colorScheme.onSurfaceVariant,
           ),
         ),
       ),

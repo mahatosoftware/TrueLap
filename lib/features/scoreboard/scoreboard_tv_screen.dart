@@ -65,7 +65,7 @@ class ScoreboardTvScreen extends StatelessWidget {
     final verticalPadding = isCompact ? 16.0 : 24.0;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF070B14),
+      backgroundColor: TrueLapColors.darkBackground,
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: verticalPadding),

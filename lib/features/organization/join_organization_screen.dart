@@ -60,6 +60,9 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
   String? _searchError;
   String? _actionStatusMessage;
   bool _isSubmittingAction = false;
+  int _selectedModeIndex = 0; // 0 = Search, 1 = Code, 2 = QR
+  final FocusNode _searchFocus = FocusNode();
+  final FocusNode _codeFocus = FocusNode();
   final Set<String> _pendingOrgIdsLocal = {};
 
   @override
@@ -75,6 +78,8 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     _codeCtrl.dispose();
+    _searchFocus.dispose();
+    _codeFocus.dispose();
     super.dispose();
   }
 
@@ -428,13 +433,81 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
                           ),
                           const SizedBox(height: 14),
                         ],
+                        // Wireframe 3-segment pill bar: Search | Code | QR
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: isDark ? TrueLapColors.darkCard : TrueLapColors.lavenderTint,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              for (final entry in const [
+                                (0, 'Search', Icons.search),
+                                (1, 'Code', Icons.tag),
+                                (2, 'QR', Icons.qr_code_scanner),
+                              ])
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () async {
+                                      setState(() => _selectedModeIndex = entry.$1);
+                                      if (entry.$1 == 0) {
+                                        _searchFocus.requestFocus();
+                                      } else if (entry.$1 == 1) {
+                                        _codeFocus.requestFocus();
+                                      } else if (entry.$1 == 2 && !_isSubmittingAction) {
+                                        final payload = await JoinOrganizationQrDialog.show(context);
+                                        if (payload != null && payload.isNotEmpty) {
+                                          await _handleCodeOrQrJoin(payload);
+                                        }
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 9),
+                                      decoration: BoxDecoration(
+                                        color: _selectedModeIndex == entry.$1
+                                            ? TrueLapColors.violetPrimary
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            entry.$3,
+                                            size: 15,
+                                            color: _selectedModeIndex == entry.$1
+                                                ? Colors.white
+                                                : TrueLapColors.slateMuted,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            entry.$2,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: _selectedModeIndex == entry.$1
+                                                  ? Colors.white
+                                                  : TrueLapColors.slateMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         // Search by Name or Code
                         TextField(
                           key: const Key('field_search_organizations'),
                           controller: _searchCtrl,
+                          focusNode: _searchFocus,
                           decoration: InputDecoration(
-                            labelText: 'Search by Organization Name or Code',
-                            hintText: 'e.g., Metro Athletics, School, or ABC1234',
+                            labelText: 'Search organization name or code',
+                            hintText: 'e.g., City Athletics Club, School, or ABC1234',
                             prefixIcon: const Icon(Icons.search),
                             suffixIcon: _searchQuery.isNotEmpty
                                 ? IconButton(
@@ -457,6 +530,7 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
                               child: TextField(
                                 key: const Key('field_join_org_id'),
                                 controller: _codeCtrl,
+                                focusNode: _codeFocus,
                                 textCapitalization: TextCapitalization.characters,
                                 decoration: const InputDecoration(
                                   labelText: 'Organization Code or ID',
@@ -591,11 +665,34 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
                       (req) => _buildMyJoinRequestTile(context, req),
                     ),
                   ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark ? TrueLapColors.darkCard : TrueLapColors.iceBlueTint,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark ? TrueLapColors.cardBorder : TrueLapColors.iceBlueBorder,
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.info_outline, size: 18, color: TrueLapColors.navyPrimary),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Request will be sent to the organization owner for approval.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   ElevatedButton.icon(
                     key: const Key('btn_onboarding_create_org'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: TrueLapColors.emeraldVerified,
+                      backgroundColor: TrueLapColors.violetPrimary,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
@@ -667,7 +764,7 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
           ElevatedButton(
             key: Key('btn_open_approved_org_${req.organizationId}'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: TrueLapColors.emeraldVerified,
+              backgroundColor: TrueLapColors.trackOrange,
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
@@ -802,7 +899,7 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
                         ElevatedButton.icon(
                           key: Key('btn_open_org_${org.id}'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: TrueLapColors.emeraldVerified,
+                            backgroundColor: TrueLapColors.trackOrange,
                             foregroundColor: Colors.white,
                           ),
                           icon: const Icon(Icons.login, size: 16),

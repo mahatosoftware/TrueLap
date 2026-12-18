@@ -224,7 +224,7 @@ class _JoinOrganizationQrDialogState extends State<JoinOrganizationQrDialog>
         ElevatedButton.icon(
           key: const Key('btn_confirm_qr_join_org'),
           style: ElevatedButton.styleFrom(
-            backgroundColor: TrueLapColors.emeraldVerified,
+            backgroundColor: TrueLapColors.trackOrange,
             foregroundColor: Colors.white,
           ),
           icon: const Icon(Icons.login, size: 16),

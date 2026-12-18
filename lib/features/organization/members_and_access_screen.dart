@@ -171,13 +171,16 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: TrueLapColors.darkBackground,
+      backgroundColor: isDark ? TrueLapColors.darkBackground : TrueLapColors.lightBackground,
       appBar: AppBar(
         title: Text('${widget.organizationName} — Access Control'),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: TrueLapColors.cyanAccent,
+          indicatorColor: TrueLapColors.violetPrimary,
+          labelColor: isDark ? Colors.white : TrueLapColors.violetPrimary,
           tabs: const [
             Tab(icon: Icon(Icons.people), text: 'Members'),
             Tab(icon: Icon(Icons.mail_outline), text: 'Invitations'),
@@ -187,7 +190,7 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
         actions: [
           IconButton(
             tooltip: 'Refresh Requests & Members',
-            icon: const Icon(Icons.refresh, color: TrueLapColors.cyanAccent),
+            icon: const Icon(Icons.refresh, color: TrueLapColors.violetPrimary),
             onPressed: _refreshOrganization,
           ),
           IconButton(
@@ -283,6 +286,9 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
   }
 
   Widget _buildMembersTab() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? TrueLapColors.darkSurface : Colors.white;
+    final textColor = isDark ? Colors.white : TrueLapColors.slateText;
     final pendingRequests =
         _joinRequests.where((r) => r.isPending).toList();
     final pendingRequestUids = pendingRequests.map((r) => r.userId).toSet();
@@ -292,17 +298,29 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
     final totalPending = pendingRequests.length + legacyPendingUids.length;
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => _showInviteMemberDialog(context),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Invite Member'),
+            ),
+          ),
+        ),
         Container(
-          margin: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+          margin: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: (totalPending > 0 ? TrueLapColors.amberWarning : TrueLapColors.darkSurface)
-                .withValues(alpha: totalPending > 0 ? 0.12 : 0.7),
-            borderRadius: BorderRadius.circular(12),
+            color: totalPending > 0
+                ? TrueLapColors.amberWarning.withValues(alpha: 0.12)
+                : cardBg,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: totalPending > 0
                   ? TrueLapColors.amberWarning.withValues(alpha: 0.6)
-                  : TrueLapColors.cardBorder,
+                  : (isDark ? TrueLapColors.cardBorder : TrueLapColors.lightCardBorder),
             ),
           ),
           child: Column(
@@ -312,16 +330,16 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
                 children: [
                   Icon(
                     Icons.pending_actions,
-                    color: totalPending > 0 ? TrueLapColors.amberWarning : TrueLapColors.textMuted,
+                    color: totalPending > 0 ? TrueLapColors.amberWarning : TrueLapColors.slateMuted,
                     size: 18,
                   ),
                   const SizedBox(width: 8),
                   Text(
                     'Pending Join Requests ($totalPending)',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
-                      color: Colors.white,
+                      color: textColor,
                     ),
                   ),
                 ],
@@ -376,10 +394,10 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
                             children: [
                               Text(
                                 displayName,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w600,
                                   fontSize: 13,
-                                  color: Colors.white,
+                                  color: textColor,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -435,10 +453,10 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
                         Expanded(
                           child: Text(
                             pendingUid,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 12,
-                              color: Colors.white,
+                              color: textColor,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),

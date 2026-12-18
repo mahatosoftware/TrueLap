@@ -104,7 +104,7 @@ Future<Organization?> showCreateOrganizationDialog(
           ElevatedButton.icon(
             key: const Key('btn_save_organization'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: TrueLapColors.emeraldVerified,
+              backgroundColor: TrueLapColors.trackOrange,
               foregroundColor: Colors.white,
             ),
             icon: const Icon(Icons.check, size: 18),

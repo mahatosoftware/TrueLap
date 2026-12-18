@@ -6,6 +6,7 @@ import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/models/tournament_models.dart';
 import 'package:truelap/core/services/tournament_race_control_service.dart';
 import 'package:truelap/core/theme/app_theme.dart';
+import 'package:truelap/core/widgets/truelap_components.dart';
 import 'package:truelap/features/timing/timing_engine.dart';
 
 /// Persistent Tournament Context Header displayed across Race Control & Results.
@@ -293,8 +294,8 @@ class RaceControlWorkspaceView extends StatelessWidget {
                       ElevatedButton.icon(
                         key: const Key('btn_race_control_setup_tournament'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: TrueLapColors.emeraldVerified,
-                          foregroundColor: Colors.black,
+                          backgroundColor: TrueLapColors.trackOrange,
+                          foregroundColor: Colors.white,
                         ),
                         icon: const Icon(Icons.arrow_forward, size: 18),
                         label: Text(
@@ -318,92 +319,117 @@ class RaceControlWorkspaceView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // A. Race Information Card
-          Card(
-            color: cardBg,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: borderColor),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.flag, color: accentColor, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          currentRace.discipline.isNotEmpty
-                              ? (currentRace.category.isNotEmpty
-                                  ? '${currentRace.category} — ${currentRace.discipline}'
-                                  : currentRace.discipline)
-                              : 'No Active Race Scheduled',
-                          style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                      ),
-                      if (isLive)
-                        Text(
-                          TimingEngine.formatElapsed(liveElapsedMillis),
-                          style: const TextStyle(
-                            color: TrueLapColors.falseStartRed,
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
+          // A. Race Information & Live Timing Hero Card
+          PastelFeatureCard(
+            feature: isLive ? TrueLapFeature.liveRaceTiming : TrueLapFeature.raceManagement,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    PastelIconBadge.feature(
+                      feature: isLive ? TrueLapFeature.liveRaceTiming : TrueLapFeature.raceManagement,
+                      size: 38,
+                      iconSize: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            currentRace.discipline.isNotEmpty
+                                ? (currentRace.category.isNotEmpty
+                                    ? '${currentRace.category} — ${currentRace.discipline}'
+                                    : currentRace.discipline)
+                                : 'No Active Race Scheduled',
+                            style: TextStyle(color: onSurface, fontWeight: FontWeight.w800, fontSize: 16),
                           ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 6,
-                    children: [
-                      _infoChip(context, Icons.layers, round?.displayName ?? 'Heat'),
-                      _infoChip(context, Icons.tag, 'Heat ${currentHeat.heatNumber}'),
-                      _infoChip(context, Icons.people, '${currentHeat.lanes.length} Athletes'),
-                      _infoChip(context, Icons.straighten, '${tournament.laneCount} Lanes'),
-                      if (event?.scheduledTime != null)
-                        _infoChip(context, Icons.schedule, DateFormat('HH:mm').format(event!.scheduledTime!)),
-                    ],
+                          const SizedBox(height: 2),
+                          Text(
+                            '${round?.displayName ?? 'Heat'} • Heat ${currentHeat.heatNumber}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    StatusBadge(
+                      label: isLive
+                          ? 'LIVE'
+                          : (isApproved ? 'COMPLETED' : currentRace.state.name.toUpperCase()),
+                      color: isLive
+                          ? TrueLapColors.freshGreen
+                          : (isApproved ? TrueLapColors.secondaryTeal : TrueLapColors.primaryBlue),
+                      icon: isLive ? Icons.sensors_rounded : Icons.flag_rounded,
+                      compact: true,
+                    ),
+                  ],
+                ),
+                if (isLive || liveElapsedMillis > 0) ...[
+                  const SizedBox(height: 12),
+                  DigitalTimingDisplay(
+                    formattedTime: TimingEngine.formatElapsed(liveElapsedMillis),
+                    label: isLive ? 'LIVE RACE TIMER' : 'ELAPSED TIME',
+                    isLive: isLive,
+                    fontSize: 32,
                   ),
                 ],
-              ),
+                const SizedBox(height: 12),
+                RaceLifecycleStepper(currentState: currentRace.state),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _infoChip(context, Icons.layers_rounded, round?.displayName ?? 'Heat'),
+                    _infoChip(context, Icons.tag_rounded, 'Heat ${currentHeat.heatNumber}'),
+                    _infoChip(context, Icons.people_rounded, '${currentHeat.lanes.length} Athletes'),
+                    _infoChip(context, Icons.straighten_rounded, '${tournament.laneCount} Lanes'),
+                    if (event?.scheduledTime != null)
+                      _infoChip(context, Icons.schedule_rounded, DateFormat('HH:mm').format(event!.scheduledTime!)),
+                  ],
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // B. Device Access & Readiness
+          // B. Device Access & Operational Consoles
           Card(
             color: cardBg,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
               side: BorderSide(color: borderColor),
             ),
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
+                      PastelIconBadge.feature(
+                        feature: TrueLapFeature.devicesEquipment,
+                        size: 34,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Device Access & Readiness',
-                          style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 14),
+                          style: TextStyle(color: onSurface, fontWeight: FontWeight.w800, fontSize: 14),
                         ),
                       ),
                       TextButton.icon(
                         key: const Key('card_device_hub'),
                         onPressed: onOpenDeviceHub,
-                        icon: const Icon(Icons.hub, size: 16),
+                        icon: const Icon(Icons.hub_rounded, size: 16),
                         label: const Text('Device Hub'),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
@@ -413,18 +439,18 @@ class RaceControlWorkspaceView extends StatelessWidget {
                       _deviceStatusChip('Chief Judge Tablet', _isRoleOnline(TrackDeviceRole.chiefJudgeTablet)),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Row(
                     children: [
                       Expanded(
                         child: ElevatedButton.icon(
                           key: const Key('home_btn_starter'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: TrueLapColors.emeraldVerified,
-                            foregroundColor: Colors.black,
+                            backgroundColor: TrueLapColors.accentOrange,
+                            foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
-                          icon: const Icon(Icons.sports_score),
+                          icon: const Icon(Icons.campaign_rounded),
                           label: const FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text('Open Starter', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -437,11 +463,11 @@ class RaceControlWorkspaceView extends StatelessWidget {
                         child: ElevatedButton.icon(
                           key: const Key('home_btn_photo_finish'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: TrueLapColors.electricBlue,
+                            backgroundColor: TrueLapColors.pink,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
-                          icon: const Icon(Icons.camera_alt),
+                          icon: const Icon(Icons.photo_camera_rounded),
                           label: const FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text('Open Photo Finish', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -458,7 +484,7 @@ class RaceControlWorkspaceView extends StatelessWidget {
                       child: TextButton.icon(
                         key: const Key('btn_open_recordings_inline'),
                         onPressed: onOpenRecordings,
-                        icon: const Icon(Icons.video_library, size: 16),
+                        icon: const Icon(Icons.video_library_rounded, size: 16),
                         label: const Text('View Saved Recordings'),
                       ),
                     ),
@@ -467,38 +493,44 @@ class RaceControlWorkspaceView extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           // C. Participant & Lane Information
           Card(
             color: cardBg,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
               side: BorderSide(color: borderColor),
             ),
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
+                      PastelIconBadge.feature(
+                        feature: TrueLapFeature.participantsAthletes,
+                        size: 34,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Lane Assignments',
-                          style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 14),
+                          style: TextStyle(color: onSurface, fontWeight: FontWeight.w800, fontSize: 14),
                         ),
                       ),
                       if (!isLive && !isApproved)
                         TextButton.icon(
                           key: const Key('btn_edit_lanes'),
                           onPressed: onEditLanes,
-                          icon: const Icon(Icons.swap_vert, size: 16),
+                          icon: const Icon(Icons.swap_vert_rounded, size: 16),
                           label: const Text('Edit Lanes'),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   if (currentHeat.lanes.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
@@ -512,74 +544,78 @@ class RaceControlWorkspaceView extends StatelessWidget {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: CircleAvatar(
-                            radius: 14,
-                            backgroundColor: TrueLapColors.electricBlue.withValues(alpha: 0.2),
-                            child: Text('L${lane.laneNumber}', style: TextStyle(color: accentColor, fontSize: 11, fontWeight: FontWeight.bold)),
+                            radius: 16,
+                            backgroundColor: TrueLapColors.softTint(
+                              context,
+                              TrueLapColors.indigo,
+                              lightPastel: TrueLapColors.pastelIndigo,
+                            ),
+                            child: Text(
+                              'L${lane.laneNumber}',
+                              style: const TextStyle(
+                                color: TrueLapColors.indigo,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                           title: Text(
                             '${lane.participantName} (#${lane.bibNumber})',
-                            style: TextStyle(color: onSurface, fontSize: 13, fontWeight: FontWeight.w600),
+                            style: TextStyle(color: onSurface, fontSize: 13, fontWeight: FontWeight.w700),
                           ),
                           subtitle: Text(
                             lane.teamName,
-                            style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11),
+                            style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
                           ),
-                          trailing: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: TrueLapColors.emeraldVerified.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              lane.status.name.toUpperCase(),
-                              style: const TextStyle(color: TrueLapColors.emeraldVerified, fontSize: 10, fontWeight: FontWeight.bold),
-                            ),
+                          trailing: StatusBadge(
+                            label: lane.status.name.toUpperCase(),
+                            color: lane.status == AthleteStatus.dsq
+                                ? TrueLapColors.warningRed
+                                : TrueLapColors.freshGreen,
+                            compact: true,
                           ),
                         )),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // E. Race Results & One-Tap Progression
+          // D. Heat Results & Chief Judge Approval
           Card(
             color: cardBg,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
               side: BorderSide(color: borderColor),
             ),
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
+                      PastelIconBadge.feature(
+                        feature: TrueLapFeature.chiefJudgeConsole,
+                        size: 34,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Heat Results & Progression',
-                          style: TextStyle(color: onSurface, fontWeight: FontWeight.bold, fontSize: 14),
+                          style: TextStyle(color: onSurface, fontWeight: FontWeight.w800, fontSize: 14),
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: (isApproved ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning).withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          isApproved ? 'APPROVED' : 'PENDING REVIEW',
-                          style: TextStyle(
-                            color: isApproved ? TrueLapColors.emeraldVerified : TrueLapColors.amberWarning,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                      StatusBadge(
+                        label: isApproved ? 'APPROVED' : 'PENDING REVIEW',
+                        color: isApproved ? TrueLapColors.freshGreen : TrueLapColors.accentOrange,
+                        icon: isApproved ? Icons.verified_rounded : Icons.pending_actions_rounded,
+                        compact: true,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   if (currentRankings.isEmpty)
                     const Text(
                       'No finish timings recorded for this heat yet. Start the race and adjudicate in Photo Finish.',
@@ -591,30 +627,39 @@ class RaceControlWorkspaceView extends StatelessWidget {
                           ? TrueLapColors.goldMedal
                           : (r.rank == 2
                               ? TrueLapColors.silverMedal
-                              : (r.rank == 3 ? TrueLapColors.bronzeMedal : TrueLapColors.cardBorder));
+                              : (r.rank == 3 ? TrueLapColors.bronzeMedal : TrueLapColors.blueGrey));
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: CircleAvatar(
-                          radius: 14,
+                          radius: 15,
                           backgroundColor: medalColor,
                           child: Text(
                             '${r.rank}',
                             style: TextStyle(
-                              color: r.rank <= 3 ? Colors.black : Colors.white,
-                              fontWeight: FontWeight.w800,
+                              color: r.rank <= 3 ? TrueLapColors.deepNavy : Colors.white,
+                              fontWeight: FontWeight.w900,
                               fontSize: 11,
                             ),
                           ),
                         ),
                         title: Text(
                           '${r.participantName} (Lane ${r.laneNumber})',
-                          style: TextStyle(color: onSurface, fontSize: 13, fontWeight: r.rank == 1 ? FontWeight.bold : FontWeight.w500),
+                          style: TextStyle(
+                            color: onSurface,
+                            fontSize: 13,
+                            fontWeight: r.rank == 1 ? FontWeight.w800 : FontWeight.w600,
+                          ),
                         ),
-                        subtitle: Text(r.teamName, style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 11)),
+                        subtitle: Text(r.teamName, style: theme.textTheme.bodySmall?.copyWith(fontSize: 11)),
                         trailing: Text(
                           r.formattedTime,
-                          style: TextStyle(color: accentColor, fontFamily: 'monospace', fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            color: accentColor,
+                            fontFamily: 'Courier',
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       );
                     }),
@@ -627,27 +672,27 @@ class RaceControlWorkspaceView extends StatelessWidget {
                         ElevatedButton.icon(
                           key: const Key('btn_approve_heat_results'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: TrueLapColors.emeraldVerified,
-                            foregroundColor: Colors.black,
+                            backgroundColor: TrueLapColors.deepTeal,
+                            foregroundColor: Colors.white,
                           ),
-                          icon: const Icon(Icons.verified, size: 18),
+                          icon: const Icon(Icons.verified_rounded, size: 18),
                           label: const Text('Approve Results', style: TextStyle(fontWeight: FontWeight.bold)),
                           onPressed: onApproveResults,
                         ),
                       ElevatedButton.icon(
                         key: const Key('btn_next_race'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: TrueLapColors.electricBlue,
+                          backgroundColor: TrueLapColors.primaryBlue,
                           foregroundColor: Colors.white,
                         ),
-                        icon: const Icon(Icons.skip_next, size: 18),
+                        icon: const Icon(Icons.skip_next_rounded, size: 18),
                         label: const Text('Next Race', style: TextStyle(fontWeight: FontWeight.bold)),
                         onPressed: onNextRace,
                       ),
                       if (onOpenScoreboardTv != null)
                         OutlinedButton.icon(
                           key: const Key('btn_race_control_scoreboard_tv'),
-                          icon: const Icon(Icons.tv, size: 18),
+                          icon: const Icon(Icons.tv_rounded, size: 18),
                           label: const Text('Scoreboard TV', style: TextStyle(fontWeight: FontWeight.bold)),
                           onPressed: onOpenScoreboardTv,
                         ),
@@ -811,45 +856,63 @@ class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.nextAssignment != null && widget.onOpenNextAssignment != null)
-            Card(
-              key: const Key('card_my_next_assignment'),
-              color: TrueLapColors.electricBlue.withValues(alpha: 0.14),
-              margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: TrueLapColors.cyanAccent),
-              ),
-              child: Padding(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: PastelFeatureCard(
+                key: const Key('card_my_next_assignment'),
+                feature: TrueLapFeature.raceManagement,
                 padding: const EdgeInsets.all(14),
                 child: Row(
                   children: [
-                    const Icon(Icons.assignment_ind, color: TrueLapColors.cyanAccent, size: 28),
+                    PastelIconBadge.feature(
+                      feature: TrueLapFeature.raceManagement,
+                      size: 44,
+                      iconSize: 22,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'My Next Assignment',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: TrueLapColors.cyanAccent),
+                            'MY NEXT ASSIGNMENT',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: TrueLapColors.purple,
+                            ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             widget.nextAssignment!.raceName,
-                            style: TextStyle(color: onSurface, fontSize: 15, fontWeight: FontWeight.bold),
+                            style: TextStyle(color: onSurface, fontSize: 15, fontWeight: FontWeight.w800),
                           ),
-                          Text(
-                            'Your Role: ${HierarchicalPermissions.raceRoleDisplayName(widget.nextAssignment!.role)}'
-                            '${widget.nextAssignment!.scheduledStart != null ? ' • ${DateFormat('MMM d, h:mm a').format(widget.nextAssignment!.scheduledStart!)}' : ''}',
-                            style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              RoleChip.fromRoleName(
+                                HierarchicalPermissions.raceRoleDisplayName(widget.nextAssignment!.role),
+                              ),
+                              if (widget.nextAssignment!.scheduledStart != null)
+                                Text(
+                                  DateFormat('MMM d, h:mm a').format(widget.nextAssignment!.scheduledStart!),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                            ],
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     ElevatedButton(
                       key: const Key('btn_open_next_assignment'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: TrueLapColors.emeraldVerified,
-                        foregroundColor: Colors.black,
+                        backgroundColor: TrueLapColors.accentOrange,
+                        foregroundColor: Colors.white,
                       ),
                       onPressed: () => widget.onOpenNextAssignment!(widget.nextAssignment!),
                       child: const Text('Open Race', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -860,23 +923,35 @@ class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
             ),
           if (widget.activeOrgId.isNotEmpty || widget.onSwitchOrganization != null)
             Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: borderColor),
+                color: TrueLapColors.softTint(
+                  context,
+                  TrueLapColors.secondaryTeal,
+                  lightPastel: TrueLapColors.pastelTeal,
+                ),
+                borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
+                border: Border.all(
+                  color: TrueLapColors.softBorder(context, TrueLapColors.secondaryTeal),
+                ),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.business_outlined, size: 18, color: accentColor),
-                  const SizedBox(width: 8),
+                  const PastelIconBadge(
+                    icon: Icons.business_rounded,
+                    accent: TrueLapColors.secondaryTeal,
+                    lightPastel: TrueLapColors.pastelTeal,
+                    size: 36,
+                    iconSize: 18,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       widget.activeOrgName.isNotEmpty
                           ? 'Organization: ${widget.activeOrgName}'
                           : (widget.activeOrgId.isNotEmpty ? 'Organization: ${widget.activeOrgId}' : 'No Organization Selected'),
-                      style: TextStyle(color: onSurface, fontWeight: FontWeight.w600, fontSize: 13),
+                      style: TextStyle(color: onSurface, fontWeight: FontWeight.w700, fontSize: 13),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -885,22 +960,26 @@ class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
                       padding: const EdgeInsets.only(right: 6),
                       child: ActionChip(
                         key: const Key('chip_pending_org_requests'),
-                        avatar: const Icon(Icons.pending_actions, size: 15, color: TrueLapColors.amberWarning),
+                        avatar: const Icon(Icons.pending_actions, size: 15, color: TrueLapColors.accentOrange),
                         label: Text(
                           'Requests (${widget.pendingJoinCount})',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: TrueLapColors.amberWarning,
+                            color: TrueLapColors.accentOrange,
                           ),
                         ),
-                        backgroundColor: TrueLapColors.amberWarning.withValues(alpha: 0.14),
-                        side: const BorderSide(color: TrueLapColors.amberWarning),
+                        backgroundColor: TrueLapColors.softTint(
+                          context,
+                          TrueLapColors.accentOrange,
+                          lightPastel: TrueLapColors.pastelOrange,
+                        ),
+                        side: BorderSide(color: TrueLapColors.softBorder(context, TrueLapColors.accentOrange)),
                         onPressed: widget.onOpenMembersAndAccess,
                       ),
                     ),
                   if (widget.onSwitchOrganization != null)
-                    TextButton(
+                    OutlinedButton(
                       key: const Key('btn_workspace_switch_org'),
                       onPressed: widget.onSwitchOrganization,
                       child: Text(widget.activeOrgId.isNotEmpty ? 'Switch Org' : 'Join / Create Org'),
@@ -908,6 +987,42 @@ class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
                 ],
               ),
             ),
+          if (orgTournaments.isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: MetricSummaryCard(
+                    label: 'Tournaments',
+                    value: '${orgTournaments.length}',
+                    icon: Icons.emoji_events_rounded,
+                    accent: TrueLapColors.primaryBlue,
+                    lightPastel: TrueLapColors.pastelBlue,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: MetricSummaryCard(
+                    label: 'Races',
+                    value: '${orgTournaments.fold<int>(0, (sum, t) => sum + t.events.length)}',
+                    icon: Icons.directions_run_rounded,
+                    accent: TrueLapColors.purple,
+                    lightPastel: TrueLapColors.pastelPurple,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: MetricSummaryCard(
+                    label: 'Athletes',
+                    value: '${orgTournaments.fold<int>(0, (sum, t) => sum + t.participants.length)}',
+                    icon: Icons.groups_rounded,
+                    accent: TrueLapColors.indigo,
+                    lightPastel: TrueLapColors.pastelIndigo,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -931,7 +1046,7 @@ class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
                   if (widget.canCreateTournament)
                     ElevatedButton.icon(
                       key: const Key('btn_new_tournament_wizard'),
-                      style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.emeraldVerified, foregroundColor: Colors.black),
+                      style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.trackOrange, foregroundColor: Colors.white),
                       onPressed: widget.onCreateTournamentWizard,
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('New Tournament', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -964,30 +1079,19 @@ class _TournamentsWorkspaceViewState extends State<TournamentsWorkspaceView> {
             Card(
               color: cardBg,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
                 side: BorderSide(color: borderColor),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-                child: Column(
-                  children: [
-                    Icon(Icons.emoji_events_outlined, size: 36, color: accentColor.withValues(alpha: 0.7)),
-                    const SizedBox(height: 10),
-                    Text(
-                      'No tournaments available yet.',
-                      style: TextStyle(color: onSurface, fontWeight: FontWeight.w600),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.canCreateTournament
-                          ? 'Tap "New Tournament" to create your first championship.'
-                          : 'You can view available tournaments in this organization, but cannot create or modify them.',
-                      style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
+              child: TrueLapEmptyState(
+                icon: Icons.emoji_events_rounded,
+                accent: TrueLapColors.primaryBlue,
+                lightPastel: TrueLapColors.pastelBlue,
+                title: 'No tournaments available yet.',
+                subtitle: widget.canCreateTournament
+                    ? 'Tap "New Tournament" to create your first championship.'
+                    : 'You can view available tournaments in this organization, but cannot create or modify them.',
+                actionLabel: widget.canCreateTournament ? 'Create Tournament' : null,
+                onAction: widget.canCreateTournament ? widget.onCreateTournamentWizard : null,
               ),
             ),
           ...tournaments.map((t) {
@@ -1242,7 +1346,13 @@ class UnifiedResultsWorkspaceView extends StatelessWidget {
     final tournament = controller.activeTournament;
     final event = controller.activeEvent;
     if (tournament == null) {
-      return const Center(child: Text('No Standings Recorded Yet', style: TextStyle(color: TrueLapColors.textMuted)));
+      return const TrueLapEmptyState(
+        icon: Icons.leaderboard_rounded,
+        accent: TrueLapColors.skyBlue,
+        lightPastel: TrueLapColors.pastelSkyBlue,
+        title: 'No Standings Recorded Yet',
+        subtitle: 'Select or create a tournament and complete a race to view official results and medal tallies.',
+      );
     }
 
     final combined = event != null ? controller.combinedEventRankings(tournament.id, event.id) : <RankedAthlete>[];
@@ -1267,14 +1377,25 @@ class UnifiedResultsWorkspaceView extends StatelessWidget {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'Official Results & Medal Tally',
-                style: TextStyle(color: onSurface, fontSize: 18, fontWeight: FontWeight.bold),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PastelIconBadge.feature(
+                    feature: TrueLapFeature.leaderboardResults,
+                    size: 36,
+                    iconSize: 19,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Official Results & Medal Tally',
+                    style: TextStyle(color: onSurface, fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                ],
               ),
               OutlinedButton.icon(
                 key: const Key('card_scoreboard_tv'),
                 onPressed: onOpenScoreboardTv,
-                icon: const Icon(Icons.tv, size: 16),
+                icon: const Icon(Icons.tv_rounded, size: 16),
                 label: const Text('Scoreboard TV'),
               ),
             ],

@@ -200,11 +200,11 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: const Color(0xFF0F172A),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFF334155)),
+        side: BorderSide(color: colorScheme.outlineVariant),
       ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
@@ -219,26 +219,26 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.qr_code_scanner, color: TrueLapColors.cyanAccent, size: 24),
-                      SizedBox(width: 8),
+                      Icon(Icons.qr_code_scanner, color: colorScheme.primary, size: 24),
+                      const SizedBox(width: 8),
                       Text(
                         'TrueLap QR Scanner',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: colorScheme.onSurface),
                       ),
                     ],
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white70),
+                    icon: Icon(Icons.close, color: colorScheme.onSurfaceVariant),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Point your camera at the Director Console\'s QR Code or enter the 6-digit PIN below to join the track session.',
-                style: TextStyle(fontSize: 12, color: TrueLapColors.textMuted),
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 16),
 
@@ -338,11 +338,11 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
                   controller: _tournamentIdController,
                   textCapitalization: TextCapitalization.characters,
                   maxLength: 7,
-                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 2),
-                  decoration: const InputDecoration(
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 2),
+                  decoration: InputDecoration(
                     labelText: '7-Char Tournament ID (e.g. A7K9P2M)',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.emoji_events, color: TrueLapColors.cyanAccent),
+                    border: const OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.emoji_events, color: colorScheme.primary),
                     counterText: '',
                   ),
                 ),
@@ -354,11 +354,11 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
                 key: const Key('input_session_pin'),
                 controller: _pinController,
                 keyboardType: TextInputType.number,
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 3),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 3),
                 decoration: InputDecoration(
                   labelText: 'Session PIN',
                   border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.pin, color: TrueLapColors.cyanAccent),
+                  prefixIcon: Icon(Icons.pin, color: colorScheme.primary),
                   suffixIcon: _detectedQrPayload != null
                       ? const Icon(Icons.check_circle, color: TrueLapColors.emeraldVerified)
                       : null,
@@ -369,7 +369,6 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
               TextField(
                 key: const Key('input_qr_operator_name'),
                 controller: _operatorController,
-                style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
                   labelText: 'Your Name (Official / Operator)',
                   hintText: 'e.g. Coach Ravi',
@@ -383,11 +382,10 @@ class _QrScannerDialogState extends State<QrScannerDialog> with SingleTickerProv
                 key: const Key('dropdown_join_role'),
                 value: _selectedRole,
                 isExpanded: true,
-                dropdownColor: const Color(0xFF1E293B),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Trackside Device Role',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.badge, color: TrueLapColors.electricBlue),
+                  border: const OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.badge, color: colorScheme.primary),
                 ),
                 items: const [
                   DropdownMenuItem(value: 'STARTER_DEVICE', child: Text('Starter Device (PTP Tone/Strobe Trigger)', overflow: TextOverflow.ellipsis)),

@@ -127,8 +127,8 @@ class CompactContextSwitcherBar extends StatelessWidget {
                   ElevatedButton.icon(
                     key: const Key('btn_switcher_create_org'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: TrueLapColors.emeraldVerified,
-                      foregroundColor: Colors.black,
+                      backgroundColor: TrueLapColors.trackOrange,
+                      foregroundColor: Colors.white,
                     ),
                     icon: const Icon(Icons.add_business, size: 16),
                     label: const Text('Create Organization'),
@@ -292,8 +292,8 @@ class CompactContextSwitcherBar extends StatelessWidget {
                   child: ElevatedButton.icon(
                     key: const Key('btn_switcher_create_tournament'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: TrueLapColors.emeraldVerified,
-                      foregroundColor: Colors.black,
+                      backgroundColor: TrueLapColors.trackOrange,
+                      foregroundColor: Colors.white,
                     ),
                     icon: const Icon(Icons.add, size: 16),
                     label: const Text('New Tournament'),
@@ -347,7 +347,7 @@ class CompactContextSwitcherBar extends StatelessWidget {
             : 'No Active Tournament';
 
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: bg,
             border: Border(bottom: BorderSide(color: borderColor)),
@@ -358,55 +358,92 @@ class CompactContextSwitcherBar extends StatelessWidget {
               Flexible(
                 child: InkWell(
                   key: const Key('header_org_switcher'),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(TrueLapTokens.radiusPill),
                   onTap: () => _openOrganizationSwitcher(context),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: TrueLapColors.softTint(
+                        context,
+                        TrueLapColors.secondaryTeal,
+                        lightPastel: TrueLapColors.pastelTeal,
+                      ),
+                      borderRadius: BorderRadius.circular(TrueLapTokens.radiusPill),
+                      border: Border.all(
+                        color: TrueLapColors.softBorder(context, TrueLapColors.secondaryTeal),
+                      ),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.business, size: 15, color: TrueLapColors.cyanAccent),
+                        const Icon(
+                          Icons.business_rounded,
+                          size: 14,
+                          color: TrueLapColors.secondaryTeal,
+                        ),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
                             orgName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                           ),
                         ),
-                        const Icon(Icons.arrow_drop_down, size: 18),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: TrueLapColors.secondaryTeal,
+                        ),
                       ],
                     ),
                   ),
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                child: Text('/', style: TextStyle(color: TrueLapColors.textMuted)),
-              ),
+              const SizedBox(width: 8),
               // Tournament Selector Pill
               Flexible(
                 child: InkWell(
                   key: const Key('header_tournament_switcher'),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(TrueLapTokens.radiusPill),
                   onTap: () => _openTournamentSwitcher(context),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: TrueLapColors.softTint(
+                        context,
+                        TrueLapColors.primaryBlue,
+                        lightPastel: TrueLapColors.pastelBlue,
+                      ),
+                      borderRadius: BorderRadius.circular(TrueLapTokens.radiusPill),
+                      border: Border.all(
+                        color: TrueLapColors.softBorder(context, TrueLapColors.primaryBlue),
+                      ),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.emoji_events, size: 15, color: TrueLapColors.amberWarning),
+                        const Icon(
+                          Icons.emoji_events_rounded,
+                          size: 14,
+                          color: TrueLapColors.primaryBlue,
+                        ),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
                             trnName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                           ),
                         ),
-                        const Icon(Icons.arrow_drop_down, size: 18),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: TrueLapColors.primaryBlue,
+                        ),
                       ],
                     ),
                   ),

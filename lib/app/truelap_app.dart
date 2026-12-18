@@ -76,7 +76,7 @@ class TrueLapApp extends StatefulWidget {
 }
 
 class _TrueLapAppState extends State<TrueLapApp> {
-  ThemeMode _themeMode = ThemeMode.dark;
+  ThemeMode _themeMode = ThemeMode.light;
 
   void _toggleThemeMode(ThemeMode mode) {
     setState(() => _themeMode = mode);
@@ -128,7 +128,7 @@ class AuthGate extends StatefulWidget {
     this.initialHeat,
     this.initialRankings,
     this.initialParticipants,
-    this.themeMode = ThemeMode.dark,
+    this.themeMode = ThemeMode.light,
     this.onThemeModeChanged,
   });
 
@@ -233,7 +233,7 @@ class TrueLapHomeScreen extends StatefulWidget {
     this.initialHeat,
     this.initialRankings,
     this.initialParticipants,
-    this.themeMode = ThemeMode.dark,
+    this.themeMode = ThemeMode.light,
     this.onThemeModeChanged,
     this.requireTournamentOnboarding = false,
     this.requireOrganizationOnboarding = false,
@@ -2033,11 +2033,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           race: _currentRace,
           heat: _currentHeat,
           cameraSyncEngine: _cameraSyncEngine,
-          autoAdjudicateOnOpen: _autoAdjudicateOnOpen,
+          autoAdjudicateOnOpen: _autoAdjudicateOnOpen && !startInLiveCameraMode,
           startInLiveCameraMode: startInLiveCameraMode,
           initialVideoPath: initialVideoPath,
-          isDeviceRegistered: _isCurrentDeviceRegistered,
-          isDeviceRegisteredListenable: _isCurrentDeviceRegisteredNotifier,
+          isDeviceRegistered: startInLiveCameraMode ? true : _isCurrentDeviceRegistered,
+          isDeviceRegisteredListenable:
+              startInLiveCameraMode ? null : _isCurrentDeviceRegisteredNotifier,
           observationStream: _firestoreService.streamObservations(_currentRace.id, _currentHeat.id),
           raceStream: _firestoreService.streamRaces(effectiveEventId),
           eventT0SignalStream: _firestoreService.streamEventT0Signal(effectiveEventId),
@@ -3082,7 +3083,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                   ElevatedButton.icon(
                     key: const Key('btn_onboarding_create_tournament'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: TrueLapColors.emeraldVerified,
+                      backgroundColor: TrueLapColors.trackOrange,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
@@ -3442,9 +3443,31 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         titleSpacing: 4,
         title: Row(
           children: [
-            const Text('TrueLap', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-            const SizedBox(width: 4),
-            const Text('PRO', style: TextStyle(color: TrueLapColors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 10)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [TrueLapColors.primaryBlue, TrueLapColors.secondaryTeal],
+                ),
+                borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.directions_run_rounded, color: Colors.white, size: 15),
+                  SizedBox(width: 4),
+                  Text(
+                    'TrueLap',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -3455,13 +3478,13 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                     currentScreenTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                   ),
                   Text(
-                    _currentEvent.name,
+                    _currentEvent.name.isNotEmpty ? _currentEvent.name : 'Sports Timing & Tournaments',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: TrueLapColors.textMuted),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
                   ),
                 ],
               ),
@@ -3480,24 +3503,43 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 side: const BorderSide(color: TrueLapColors.emeraldVerified),
               ),
             ),
+          if (widget.onThemeModeChanged != null)
+            IconButton(
+              key: const Key('btn_toggle_theme_mode'),
+              icon: Icon(
+                Theme.of(context).brightness == Brightness.dark
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+                size: 20,
+              ),
+              tooltip: Theme.of(context).brightness == Brightness.dark
+                  ? 'Switch to Light Mode'
+                  : 'Switch to Dark Mode',
+              onPressed: () {
+                final next = Theme.of(context).brightness == Brightness.dark
+                    ? ThemeMode.light
+                    : ThemeMode.dark;
+                widget.onThemeModeChanged!(next);
+              },
+            ),
           if (_selectedTabIndex == 1)
             IconButton(
               key: const Key('btn_open_qr_scanner'),
-              icon: const Icon(Icons.qr_code_scanner, color: TrueLapColors.cyanAccent),
+              icon: const Icon(Icons.qr_code_scanner_rounded, color: TrueLapColors.primaryBlue),
               tooltip: 'Join Session (QR / PIN)',
               onPressed: _openQrScanner,
             )
           else if (_selectedTabIndex == 0)
             IconButton(
               key: const Key('btn_appbar_new_tournament'),
-              icon: const Icon(Icons.add_circle_outline, color: TrueLapColors.emeraldVerified),
+              icon: const Icon(Icons.add_circle_outline_rounded, color: TrueLapColors.freshGreen),
               tooltip: 'New Tournament',
               onPressed: _openTournamentWizard,
             )
           else
             IconButton(
               key: const Key('btn_appbar_scoreboard'),
-              icon: const Icon(Icons.tv, color: TrueLapColors.cyanAccent),
+              icon: const Icon(Icons.tv_rounded, color: TrueLapColors.skyBlue),
               tooltip: 'Open Scoreboard TV',
               onPressed: _openScoreboard,
             ),
@@ -3562,18 +3604,18 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
               onDestinationSelected: (index) => setState(() => _selectedTabIndex = index),
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(Icons.account_tree_outlined),
-                  selectedIcon: Icon(Icons.account_tree, color: TrueLapColors.electricBlue),
+                  icon: Icon(Icons.emoji_events_outlined),
+                  selectedIcon: Icon(Icons.emoji_events_rounded),
                   label: 'Tournaments',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.speed_outlined),
-                  selectedIcon: Icon(Icons.speed, color: TrueLapColors.electricBlue),
+                  selectedIcon: Icon(Icons.speed_rounded),
                   label: 'Race Control',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.emoji_events_outlined),
-                  selectedIcon: Icon(Icons.emoji_events, color: TrueLapColors.electricBlue),
+                  icon: Icon(Icons.leaderboard_outlined),
+                  selectedIcon: Icon(Icons.leaderboard_rounded),
                   label: 'Results',
                 ),
               ],
@@ -4445,7 +4487,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
             child: const Text('Cancel', style: TextStyle(color: TrueLapColors.textMuted)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.emeraldVerified),
+            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.trackOrange, foregroundColor: Colors.white),
             onPressed: () {
               final raw = csvController.text.trim();
               final rows = csv.decode(raw);

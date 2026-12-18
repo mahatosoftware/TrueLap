@@ -183,15 +183,43 @@ class _StarterScreenState extends State<StarterScreen> {
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isNarrow = screenWidth < 520;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark ? TrueLapColors.darkBackground : TrueLapColors.mainBackground;
+    final appBarBg = isDark ? TrueLapColors.darkSurface : TrueLapColors.surface;
+    final readyTextColor = isDark ? TrueLapColors.textWhite : TrueLapColors.primaryText;
 
     return Scaffold(
-      backgroundColor: Colors.black, // Extreme outdoor contrast
+      backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        title: Text(
-          '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        backgroundColor: appBarBg,
+        foregroundColor: isDark ? TrueLapColors.textWhite : TrueLapColors.primaryText,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: TrueLapColors.softTint(
+                  context,
+                  TrueLapColors.accentOrange,
+                  lightPastel: TrueLapColors.pastelOrange,
+                ),
+                borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+              ),
+              child: const Icon(Icons.campaign_rounded, color: TrueLapColors.accentOrange, size: 18),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
         ),
         actions: [
           Container(
@@ -251,7 +279,7 @@ class _StarterScreenState extends State<StarterScreen> {
           children: [
             // Lane Verification Strip
             Container(
-              color: const Color(0xFF1E293B),
+              color: isDark ? TrueLapColors.darkSurface : TrueLapColors.pastelOrange,
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -261,12 +289,21 @@ class _StarterScreenState extends State<StarterScreen> {
                       margin: const EdgeInsets.only(right: 8),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF334155),
-                        borderRadius: BorderRadius.circular(8),
+                        color: isDark ? TrueLapColors.darkCard : TrueLapColors.surface,
+                        borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+                        border: Border.all(
+                          color: isDark
+                              ? TrueLapColors.cardBorder
+                              : TrueLapColors.accentOrange.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: Text(
                         'L${lane.laneNumber}: #${lane.bibNumber} (${lane.teamName})',
-                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          color: isDark ? TrueLapColors.textWhite : TrueLapColors.primaryText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     );
                   }).toList(),
@@ -358,7 +395,7 @@ class _StarterScreenState extends State<StarterScreen> {
             // Bluetooth Speaker & Spoken Voice Output Banner
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: const Color(0xFF0F172A),
+              color: TrueLapColors.deepNavy,
               child: Column(
                 children: [
                   Row(
@@ -497,7 +534,7 @@ class _StarterScreenState extends State<StarterScreen> {
                                     ? TrueLapColors.amberWarning
                                     : _countdownPhase == 3
                                         ? TrueLapColors.emeraldVerified
-                                        : Colors.white,
+                                        : readyTextColor,
                           ),
                         ),
                       ),
@@ -508,7 +545,10 @@ class _StarterScreenState extends State<StarterScreen> {
                     ElevatedButton(
                       key: const Key('btn_marks'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _countdownPhase >= 1 ? TrueLapColors.electricBlue : const Color(0xFF334155),
+                        backgroundColor: _countdownPhase >= 1
+                            ? TrueLapColors.violetPrimary
+                            : (isDark ? const Color(0xFF334155) : TrueLapColors.slateMuted),
+                        foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                       ),
                       onPressed: _isCameraReady ? _onMarksPressed : null,
@@ -523,7 +563,10 @@ class _StarterScreenState extends State<StarterScreen> {
                     ElevatedButton(
                       key: const Key('btn_set'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _countdownPhase >= 2 ? TrueLapColors.amberWarning : const Color(0xFF334155),
+                        backgroundColor: _countdownPhase >= 2
+                            ? TrueLapColors.amberWarning
+                            : (isDark ? const Color(0xFF334155) : TrueLapColors.slateMuted),
+                        foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                       ),
                       onPressed: (_isCameraReady && _countdownPhase >= 1) ? _onSetPressed : null,
@@ -539,7 +582,12 @@ class _StarterScreenState extends State<StarterScreen> {
                       child: ElevatedButton(
                         key: const Key('btn_start'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: (_isCameraReady && _countdownPhase >= 2) ? TrueLapColors.emeraldVerified : const Color(0xFF1E293B),
+                          backgroundColor: (_isCameraReady && _countdownPhase >= 2)
+                              ? TrueLapColors.trackOrange
+                              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0)),
+                          foregroundColor: (_isCameraReady && _countdownPhase >= 2)
+                              ? Colors.white
+                              : (isDark ? Colors.white54 : TrueLapColors.slateMuted),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                         onPressed: (_isCameraReady && _countdownPhase >= 2) ? _onStartPressed : null,

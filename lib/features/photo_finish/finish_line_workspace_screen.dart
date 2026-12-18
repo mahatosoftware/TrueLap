@@ -179,7 +179,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
     _liveCameraService.addListener(_onCameraUpdated);
     widget.isDeviceRegisteredListenable?.addListener(_onRegistrationChanged);
     _liveCameraService.initialize();
-    if (widget.startInLiveCameraMode && (widget.initialVideoPath == null || widget.initialVideoPath!.isEmpty)) {
+    if (widget.startInLiveCameraMode &&
+        !widget.autoAdjudicateOnOpen &&
+        (widget.initialVideoPath == null || widget.initialVideoPath!.isEmpty)) {
       _isLiveCameraMode = true;
       if (_effectiveIsDeviceRegistered) {
         _liveCameraService.setAutoArmed(true);
@@ -825,13 +827,30 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
     final isCompactHeight = screenHeight < 500;
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: TrueLapColors.darkBackground,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        title: Text(
-          '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber} Adjudication',
-          overflow: TextOverflow.ellipsis,
-          maxLines: 1,
+        backgroundColor: TrueLapColors.darkSurface,
+        foregroundColor: TrueLapColors.textWhite,
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: TrueLapColors.pink.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+              ),
+              child: const Icon(Icons.photo_camera_rounded, color: TrueLapColors.pink, size: 17),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber} Adjudication',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: const TextStyle(color: TrueLapColors.textWhite, fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
         ),
         actions: [
           // Adjudication Mode Badge / Toggle (Automatic vs Manual)
@@ -935,9 +954,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       body: SafeArea(
         child: Column(
           children: [
-            // Top Workspace: Video Canvas & Controls
+            // Top Workspace: Video Canvas & Controls (expands to full height in Live Camera mode)
             Expanded(
-              flex: isCompactHeight ? 4 : 5,
+              flex: _isLiveCameraMode ? 1 : (isCompactHeight ? 4 : 5),
               child: Row(
                 children: [
                   // Primary Camera Canvas
@@ -1434,7 +1453,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                         ElevatedButton.icon(
                           key: const Key('btn_capture_finish_frame'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: TrueLapColors.emeraldVerified,
+                            backgroundColor: TrueLapColors.navyPrimary,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             minimumSize: const Size(0, 30),
@@ -1442,6 +1461,30 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                           icon: const Icon(Icons.camera_alt, size: 14),
                           label: const Text('SNAPSHOT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                           onPressed: _captureFinishFrame,
+                        ),
+                        ElevatedButton.icon(
+                          key: const Key('btn_seal_and_submit'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TrueLapColors.trackOrange,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: const Size(0, 30),
+                          ),
+                          icon: const Icon(Icons.verified, size: 14),
+                          label: const Text('SUBMIT TO REFEREE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                          onPressed: _generateAndSubmitEvidence,
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('btn_switch_to_adjudication'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white70,
+                            side: const BorderSide(color: Colors.white30),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: const Size(0, 30),
+                          ),
+                          icon: const Icon(Icons.tune, size: 14),
+                          label: const Text('ADJUDICATE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                          onPressed: () => setState(() => _isLiveCameraMode = false),
                         ),
                         if (_liveCameraService.availableZoomLevels.length > 1)
                           Row(
@@ -1602,10 +1645,11 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
               ),
             ),
 
-            // Bottom Adjudication Workspace & Crossing Marker
-            Expanded(
-              flex: isCompactHeight ? 5 : 4,
-              child: Container(
+            // Bottom Adjudication Workspace & Crossing Marker (shown in Playback / Adjudication mode)
+            if (!_isLiveCameraMode)
+              Expanded(
+                flex: isCompactHeight ? 5 : 4,
+                child: Container(
                 color: const Color(0xFF0F172A),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 child: Row(
@@ -1804,7 +1848,8 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                               ElevatedButton.icon(
                                 key: const Key('btn_seal_and_submit'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: TrueLapColors.emeraldVerified,
+                                  backgroundColor: TrueLapColors.trackOrange,
+                                  foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
                                   minimumSize: const Size(0, 28),
                                 ),
