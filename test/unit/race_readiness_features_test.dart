@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/theme/app_theme.dart';
 import 'package:truelap/features/camera_evidence/camera_recording_service.dart';
 import 'package:truelap/features/camera_evidence/live_camera_service.dart';
 import 'package:truelap/features/camera_evidence/multi_camera_sync_engine.dart';
@@ -190,7 +191,7 @@ void main() {
       expect(find.byKey(const Key('btn_seal_and_submit')), findsOneWidget);
 
       // Live Camera mode is active and armed for Start Gun by default, without auto-recording on open
-      expect(find.byKey(const Key('btn_auto_arm_t0')), findsOneWidget);
+      expect(find.byKey(const Key('btn_auto_arm_t0')), findsNothing);
       expect(find.byKey(const Key('btn_record_video')), findsOneWidget);
       expect(liveCam.isRecording, false);
       expect(liveCam.isAutoArmed, true);
@@ -355,6 +356,38 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      cam.dispose();
+    });
+
+    testWidgets('RecordingsBrowserScreen follows active light and dark app themes', (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync('truelap_theme_rec_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+
+      final cam = LiveCameraService(storageDirectoryOverride: tempDir);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TrueLapTheme.lightTheme,
+          home: RecordingsBrowserScreen(liveCameraService: cam),
+        ),
+      );
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+
+      final lightScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(lightScaffold.backgroundColor, TrueLapTheme.lightTheme.scaffoldBackgroundColor);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TrueLapTheme.darkTheme,
+          home: RecordingsBrowserScreen(liveCameraService: cam),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(darkScaffold.backgroundColor, TrueLapTheme.darkTheme.scaffoldBackgroundColor);
+
       cam.dispose();
     });
 

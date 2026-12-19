@@ -89,14 +89,14 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
   }
 
   Future<void> _deleteClip(RecordedRaceClip clip) async {
+    final colorScheme = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: const Text('Delete Recording?', style: TextStyle(color: Colors.white)),
+        title: const Text('Delete Recording?'),
         content: Text(
           'Remove "${clip.fileName}" from local device storage? This cannot be undone.',
-          style: const TextStyle(color: TrueLapColors.textMuted),
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
         ),
         actions: [
           TextButton(
@@ -104,7 +104,10 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.falseStartRed),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.falseStartRed,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete'),
           ),
@@ -119,14 +122,14 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
 
   Future<void> _deleteAllClips() async {
     if (_clips.isEmpty) return;
+    final colorScheme = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: const Text('Delete All Recordings?', style: TextStyle(color: Colors.white)),
+        title: const Text('Delete All Recordings?'),
         content: Text(
           'Remove all ${_clips.length} recorded video(s) from local device storage? This cannot be undone.',
-          style: const TextStyle(color: TrueLapColors.textMuted),
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
         ),
         actions: [
           TextButton(
@@ -135,7 +138,10 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
           ),
           ElevatedButton(
             key: const Key('btn_confirm_delete_all_recordings'),
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.falseStartRed),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.falseStartRed,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete All'),
           ),
@@ -156,14 +162,14 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
     if (_selectedIds.isEmpty) return;
     final selectedClips = _clips.where((c) => _selectedIds.contains(c.recordingId)).toList();
     if (selectedClips.isEmpty) return;
+    final colorScheme = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: TrueLapColors.darkSurface,
-        title: const Text('Delete Selected Recordings?', style: TextStyle(color: Colors.white)),
+        title: const Text('Delete Selected Recordings?'),
         content: Text(
           'Remove ${selectedClips.length} selected video(s) from local device storage? This cannot be undone.',
-          style: const TextStyle(color: TrueLapColors.textMuted),
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
         ),
         actions: [
           TextButton(
@@ -172,7 +178,10 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
           ),
           ElevatedButton(
             key: const Key('btn_confirm_delete_selected_recordings'),
-            style: ElevatedButton.styleFrom(backgroundColor: TrueLapColors.falseStartRed),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TrueLapColors.falseStartRed,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete Selected'),
           ),
@@ -227,8 +236,12 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     return Scaffold(
-      backgroundColor: TrueLapColors.darkBackground,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         leading: _isSelectionMode
             ? IconButton(
@@ -242,9 +255,7 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
           _isSelectionMode ? '${_selectedIds.length} Selected' : 'Recordings',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
-        backgroundColor: TrueLapColors.darkSurface,
         actions: _isSelectionMode
             ? [
                 IconButton(
@@ -271,7 +282,7 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                   TextButton.icon(
                     key: const Key('btn_select_recordings'),
                     style: TextButton.styleFrom(
-                      foregroundColor: TrueLapColors.cyanAccent,
+                      foregroundColor: colorScheme.primary,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -315,19 +326,23 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                         Icon(
                           Icons.video_library_outlined,
                           size: 64,
-                          color: TrueLapColors.textMuted.withValues(alpha: 0.6),
+                          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
+                        Text(
                           'No Race Recordings Yet',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           'High-speed finish line videos are stored locally on this device.\n'
-                          'Open Photo-Finish -> Live Camera -> tap REC VIDEO or ARM T0 to record a heat.',
+                          'Open Photo-Finish -> Live Camera -> tap REC VIDEO to record a heat.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: TrueLapColors.textMuted, fontSize: 13),
+                          style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13),
                         ),
                       ],
                     ),
@@ -346,17 +361,16 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
 
                     final isSelected = _selectedIds.contains(clip.recordingId);
                     return Card(
-                      color: TrueLapColors.darkSurface,
                       margin: const EdgeInsets.only(bottom: 12),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
                         side: BorderSide(
-                          color: isSelected ? TrueLapColors.cyanAccent : TrueLapColors.cardBorder,
+                          color: isSelected ? colorScheme.primary : colorScheme.outline,
                           width: isSelected ? 1.5 : 1,
                         ),
                       ),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(TrueLapTokens.radiusLg),
                         onLongPress: () => _enterSelectionMode(clip.recordingId),
                         onTap: _isSelectionMode ? () => _toggleSelection(clip.recordingId) : null,
                         child: Padding(
@@ -371,8 +385,8 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                                     Checkbox(
                                       key: Key('chk_select_clip_${clip.recordingId}'),
                                       value: isSelected,
-                                      activeColor: TrueLapColors.cyanAccent,
-                                      checkColor: Colors.black,
+                                      activeColor: colorScheme.primary,
+                                      checkColor: colorScheme.onPrimary,
                                       visualDensity: VisualDensity.compact,
                                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                       onChanged: (_) => _toggleSelection(clip.recordingId),
@@ -388,16 +402,22 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                           decoration: BoxDecoration(
-                                            color: TrueLapColors.electricBlue.withValues(alpha: 0.2),
+                                            color: TrueLapColors.softTint(
+                                              context,
+                                              TrueLapColors.primaryBlue,
+                                              lightPastel: TrueLapColors.pastelBlue,
+                                            ),
                                             borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(color: TrueLapColors.electricBlue),
+                                            border: Border.all(
+                                              color: TrueLapColors.softBorder(context, TrueLapColors.primaryBlue),
+                                            ),
                                           ),
                                           child: Text(
                                             clip.discipline,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: TrueLapColors.cyanAccent,
+                                            style: TextStyle(
+                                              color: colorScheme.primary,
                                               fontWeight: FontWeight.bold,
                                               fontSize: 11,
                                             ),
@@ -407,14 +427,14 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                                           '${durationSec}s • ${_formatSize(clip.fileSizeBytes)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                                          style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
                                         ),
                                       ],
                                     ),
                                   ),
                                   IconButton(
                                     key: Key('btn_share_clip_${clip.recordingId}'),
-                                    icon: const Icon(Icons.share, color: TrueLapColors.cyanAccent, size: 20),
+                                    icon: Icon(Icons.share, color: colorScheme.primary, size: 20),
                                     tooltip: 'Share Recording',
                                     visualDensity: VisualDensity.compact,
                                     padding: const EdgeInsets.all(6),
@@ -437,30 +457,34 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                               clip.fileName,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: colorScheme.onSurface,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               formattedDate,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 12),
+                              style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'SHA-256: $shortHash',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'monospace',
-                                color: TrueLapColors.emeraldVerified,
+                                color: isDark ? TrueLapColors.emeraldVerified : TrueLapColors.deepTeal,
                                 fontSize: 11,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'Path: ${clip.filePath}',
-                              style: const TextStyle(color: TrueLapColors.textMuted, fontSize: 10),
+                              style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 10),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -473,8 +497,8 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                                 OutlinedButton.icon(
                                   key: Key('btn_share_row_${clip.recordingId}'),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    side: const BorderSide(color: Colors.white38),
+                                    foregroundColor: colorScheme.onSurface,
+                                    side: BorderSide(color: colorScheme.outline),
                                   ),
                                   icon: const Icon(Icons.share, size: 16),
                                   label: const Text('Share'),
@@ -483,8 +507,8 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                                 OutlinedButton.icon(
                                   key: Key('btn_play_clip_${clip.recordingId}'),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: TrueLapColors.cyanAccent,
-                                    side: const BorderSide(color: TrueLapColors.cyanAccent),
+                                    foregroundColor: colorScheme.primary,
+                                    side: BorderSide(color: colorScheme.primary.withValues(alpha: 0.5)),
                                   ),
                                   icon: const Icon(Icons.play_arrow, size: 16),
                                   label: const Text('Play Video'),
@@ -499,7 +523,7 @@ class _RecordingsBrowserScreenState extends State<RecordingsBrowserScreen> {
                                   ElevatedButton.icon(
                                     key: Key('btn_open_clip_${clip.recordingId}'),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: TrueLapColors.emeraldVerified,
+                                      backgroundColor: isDark ? TrueLapColors.emeraldVerified : TrueLapColors.deepTeal,
                                       foregroundColor: Colors.white,
                                     ),
                                     icon: const Icon(Icons.slow_motion_video, size: 16),
@@ -569,8 +593,8 @@ class _VideoPreviewDialogState extends State<_VideoPreviewDialog> {
   @override
   Widget build(BuildContext context) {
     final vc = _controller;
+    final colorScheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: TrueLapColors.darkSurface,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -583,22 +607,26 @@ class _VideoPreviewDialogState extends State<_VideoPreviewDialog> {
                     widget.clip.discipline,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                    style: TextStyle(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white70),
+                  icon: Icon(Icons.close, color: colorScheme.onSurfaceVariant),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             if (_hasError)
-              const Padding(
-                padding: EdgeInsets.all(24),
+              Padding(
+                padding: const EdgeInsets.all(24),
                 child: Text(
                   'Video file unavailable on this device (simulated or moved).',
-                  style: TextStyle(color: TrueLapColors.textMuted),
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
                   textAlign: TextAlign.center,
                 ),
               )
@@ -625,7 +653,10 @@ class _VideoPreviewDialogState extends State<_VideoPreviewDialog> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton(
-                    icon: Icon(vc.value.isPlaying ? Icons.pause : Icons.play_arrow, color: Colors.white),
+                    icon: Icon(
+                      vc.value.isPlaying ? Icons.pause : Icons.play_arrow,
+                      color: colorScheme.onSurface,
+                    ),
                     onPressed: () => vc.value.isPlaying ? vc.pause() : vc.play(),
                   ),
                   Flexible(

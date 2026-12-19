@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:truelap/core/models/domain_models.dart';
 import 'package:truelap/core/services/firestore_service.dart';
+import 'package:truelap/core/services/notification_service.dart';
 
 enum OrganizationJoinOutcome {
   joinedImmediately,
@@ -47,10 +48,16 @@ class OrganizationLeaveResult {
 class OrganizationGroupService {
   static const String _codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   final FirebaseFirestore? _injectedFirestore;
+  final NotificationService _notificationService;
   final Map<String, OrganizationJoinRequest> _localJoinRequests = {};
 
-  OrganizationGroupService({FirebaseFirestore? firestore})
-      : _injectedFirestore = firestore;
+  OrganizationGroupService({
+    FirebaseFirestore? firestore,
+    NotificationService? notificationService,
+  })  : _injectedFirestore = firestore,
+        _notificationService = notificationService ?? NotificationService(firestore: firestore);
+
+  NotificationService get notificationService => _notificationService;
 
   List<OrganizationJoinRequest> get localJoinRequests =>
       List.unmodifiable(_localJoinRequests.values);
@@ -548,6 +555,11 @@ class OrganizationGroupService {
           .where('status', isEqualTo: 'pending')
           .get();
 
+      final firstReqData =
+          pendingReqs.docs.isNotEmpty ? pendingReqs.docs.first.data() : null;
+      final applicantName = (firstReqData?['applicantName'] as String?)?.trim() ?? '';
+      final applicantEmail = (firstReqData?['applicantEmail'] as String?)?.trim() ?? '';
+
       final batch = firestore.batch();
       batch.set(orgRef, updated.toJson(), SetOptions(merge: true));
       batch.set(
@@ -556,6 +568,8 @@ class OrganizationGroupService {
           'id': 'orgmem_${org.id}_$memberId',
           'organizationId': org.id,
           'userId': memberId,
+          if (applicantName.isNotEmpty) 'displayName': applicantName,
+          if (applicantEmail.isNotEmpty) 'email': applicantEmail,
           'role': 'member',
           'roleIds': const ['MEMBER'],
           'status': 'active',
@@ -836,6 +850,11 @@ class OrganizationGroupService {
       await batch.commit();
     }
 
+    await _notificationService.notifyJoinRequestCreated(
+      organization: updatedOrg,
+      request: request,
+    );
+
     return (
       request: request,
       result: OrganizationJoinResult(
@@ -877,14 +896,44 @@ class OrganizationGroupService {
   }
 
   /// Atomically approves a [OrganizationJoinRequest], activates membership in
-  /// `organizations/{orgId}/members/{userId}` with default `member` role,
-  /// and adds the user to `organizations/{orgId}.memberIds`.
+  void _assertCanReviewRequest({
+    required Organization organization,
+    required OrganizationJoinRequest request,
+    required String reviewerUserId,
+  }) {
+    if (reviewerUserId.trim().isEmpty) {
+      throw StateError('Reviewer user ID is required.');
+    }
+    if (reviewerUserId == request.userId) {
+      throw StateError('Applicants cannot approve or reject their own join request.');
+    }
+    final isOwnerOrAdmin = organization.createdBy == reviewerUserId ||
+        organization.adminIds.contains(reviewerUserId);
+    if (!isOwnerOrAdmin) {
+      throw StateError(
+        'Only the organization owner or an authorized administrator can review join requests.',
+      );
+    }
+    if (request.status != JoinRequestStatus.pending) {
+      throw StateError('This join request is already ${request.status.name}.');
+    }
+  }
+
+  /// Atomically approves an [OrganizationJoinRequest], creates the active membership
+  /// at `organizations/{orgId}/members/{userId}` with default `member` role (never
+  /// granting tournament roles), and notifies the applicant.
   Future<({Organization organization, OrganizationJoinRequest request})>
       approveJoinRequest({
     required Organization organization,
     required OrganizationJoinRequest request,
     required String reviewerUserId,
   }) async {
+    _assertCanReviewRequest(
+      organization: organization,
+      request: request,
+      reviewerUserId: reviewerUserId,
+    );
+
     final now = DateTime.now();
     final approvedReq = request.copyWith(
       status: JoinRequestStatus.approved,
@@ -892,8 +941,55 @@ class OrganizationGroupService {
       reviewedAt: now,
       updatedAt: now,
     );
-    _localJoinRequests[approvedReq.id] = approvedReq;
 
+    final firestore = _firestore;
+    if (firestore != null) {
+      final orgRef = firestore.collection('organizations').doc(organization.id);
+      final reqRef = orgRef.collection('joinRequests').doc(request.id);
+      final memRef = orgRef.collection('members').doc(request.userId);
+      await firestore.runTransaction((tx) async {
+        final reqSnap = await tx.get(reqRef);
+        if (reqSnap.exists && reqSnap.data() != null) {
+          final currentStatus = reqSnap.data()!['status']?.toString();
+          if (currentStatus != null && currentStatus != JoinRequestStatus.pending.name) {
+            throw StateError('This join request was already $currentStatus.');
+          }
+        }
+        tx.update(reqRef, {
+          'status': JoinRequestStatus.approved.name,
+          'reviewedBy': reviewerUserId,
+          'reviewedAt': now.toIso8601String(),
+          'updatedAt': now.toIso8601String(),
+        });
+        // Always assign base organization 'member' role; never auto-grant tournament roles
+        tx.set(
+          memRef,
+          {
+            'id': 'orgmem_${organization.id}_${request.userId}',
+            'organizationId': organization.id,
+            'userId': request.userId,
+            if (request.applicantName.trim().isNotEmpty)
+              'displayName': request.applicantName.trim(),
+            if (request.applicantEmail.trim().isNotEmpty)
+              'email': request.applicantEmail.trim(),
+            'role': 'member',
+            'roleIds': const ['MEMBER'],
+            'status': 'active',
+            'membershipStatus': 'active',
+            'invitedBy': reviewerUserId,
+            'joinedAt': now.toIso8601String(),
+          },
+          SetOptions(merge: true),
+        );
+        tx.update(orgRef, {
+          'memberIds': FieldValue.arrayUnion([request.userId]),
+          'pendingMemberIds': FieldValue.arrayRemove([request.userId]),
+          'updatedAt': now.toIso8601String(),
+        });
+      });
+    }
+
+    _localJoinRequests[approvedReq.id] = approvedReq;
     final updatedOrg = organization.copyWith(
       pendingMemberIds: organization.pendingMemberIds
           .where((id) => id != request.userId)
@@ -903,44 +999,16 @@ class OrganizationGroupService {
           : [...organization.memberIds, request.userId],
     );
 
-    final firestore = _firestore;
-    if (firestore != null) {
-      final orgRef = firestore.collection('organizations').doc(organization.id);
-      final batch = firestore.batch();
-      batch.update(orgRef.collection('joinRequests').doc(request.id), {
-        'status': JoinRequestStatus.approved.name,
-        'reviewedBy': reviewerUserId,
-        'reviewedAt': now.toIso8601String(),
-        'updatedAt': now.toIso8601String(),
-      });
-      batch.set(
-        orgRef.collection('members').doc(request.userId),
-        {
-          'id': 'orgmem_${organization.id}_${request.userId}',
-          'organizationId': organization.id,
-          'userId': request.userId,
-          'role': 'member',
-          'roleIds': const ['MEMBER'],
-          'status': 'active',
-          'membershipStatus': 'active',
-          'invitedBy': reviewerUserId,
-          'joinedAt': now.toIso8601String(),
-        },
-        SetOptions(merge: true),
-      );
-      batch.update(orgRef, {
-        'memberIds': FieldValue.arrayUnion([request.userId]),
-        'pendingMemberIds': FieldValue.arrayRemove([request.userId]),
-        'updatedAt': now.toIso8601String(),
-      });
-      await batch.commit();
-    }
+    await _notificationService.notifyJoinRequestApproved(
+      organization: updatedOrg,
+      request: approvedReq,
+    );
 
     return (organization: updatedOrg, request: approvedReq);
   }
 
-  /// Atomically rejects an [OrganizationJoinRequest] and removes the user
-  /// from `organizations/{orgId}.pendingMemberIds`.
+  /// Atomically rejects an [OrganizationJoinRequest], removes the user from
+  /// `organizations/{orgId}.pendingMemberIds`, and notifies the applicant.
   Future<({Organization organization, OrganizationJoinRequest request})>
       rejectJoinRequest({
     required Organization organization,
@@ -948,6 +1016,12 @@ class OrganizationGroupService {
     required String reviewerUserId,
     String? reason,
   }) async {
+    _assertCanReviewRequest(
+      organization: organization,
+      request: request,
+      reviewerUserId: reviewerUserId,
+    );
+
     final now = DateTime.now();
     final rejectedReq = request.copyWith(
       status: JoinRequestStatus.rejected,
@@ -956,31 +1030,45 @@ class OrganizationGroupService {
       updatedAt: now,
       rejectionReason: reason,
     );
-    _localJoinRequests[rejectedReq.id] = rejectedReq;
 
+    final firestore = _firestore;
+    if (firestore != null) {
+      final orgRef = firestore.collection('organizations').doc(organization.id);
+      final reqRef = orgRef.collection('joinRequests').doc(request.id);
+      await firestore.runTransaction((tx) async {
+        final reqSnap = await tx.get(reqRef);
+        if (reqSnap.exists && reqSnap.data() != null) {
+          final currentStatus = reqSnap.data()!['status']?.toString();
+          if (currentStatus != null && currentStatus != JoinRequestStatus.pending.name) {
+            throw StateError('This join request was already $currentStatus.');
+          }
+        }
+        tx.update(reqRef, {
+          'status': JoinRequestStatus.rejected.name,
+          'reviewedBy': reviewerUserId,
+          'reviewedAt': now.toIso8601String(),
+          'updatedAt': now.toIso8601String(),
+          if (reason != null && reason.isNotEmpty) 'rejectionReason': reason,
+        });
+        tx.update(orgRef, {
+          'pendingMemberIds': FieldValue.arrayRemove([request.userId]),
+          'updatedAt': now.toIso8601String(),
+        });
+      });
+    }
+
+    _localJoinRequests[rejectedReq.id] = rejectedReq;
     final updatedOrg = organization.copyWith(
       pendingMemberIds: organization.pendingMemberIds
           .where((id) => id != request.userId)
           .toList(),
     );
 
-    final firestore = _firestore;
-    if (firestore != null) {
-      final orgRef = firestore.collection('organizations').doc(organization.id);
-      final batch = firestore.batch();
-      batch.update(orgRef.collection('joinRequests').doc(request.id), {
-        'status': JoinRequestStatus.rejected.name,
-        'reviewedBy': reviewerUserId,
-        'reviewedAt': now.toIso8601String(),
-        'updatedAt': now.toIso8601String(),
-        if (reason != null && reason.isNotEmpty) 'rejectionReason': reason,
-      });
-      batch.update(orgRef, {
-        'pendingMemberIds': FieldValue.arrayRemove([request.userId]),
-        'updatedAt': now.toIso8601String(),
-      });
-      await batch.commit();
-    }
+    await _notificationService.notifyJoinRequestRejected(
+      organization: updatedOrg,
+      request: rejectedReq,
+      reason: reason,
+    );
 
     return (organization: updatedOrg, request: rejectedReq);
   }

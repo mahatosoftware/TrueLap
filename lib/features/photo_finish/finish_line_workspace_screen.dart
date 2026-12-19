@@ -35,6 +35,10 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
   final Stream<List<TimingObservation>>? observationStream;
   final Stream<List<Race>>? raceStream;
   final Stream<Map<String, dynamic>?>? eventT0SignalStream;
+  final Stream<Map<String, dynamic>?>? activeRaceSelectionStream;
+  final List<Race>? availableRaces;
+  final List<Heat>? availableHeats;
+  final void Function(Race race, Heat heat)? onActiveRaceChanged;
   final String? initialVideoPath;
   final bool isDeviceRegistered;
   final ValueListenable<bool>? isDeviceRegisteredListenable;
@@ -53,6 +57,10 @@ class FinishLineWorkspaceScreen extends StatefulWidget {
     this.observationStream,
     this.raceStream,
     this.eventT0SignalStream,
+    this.activeRaceSelectionStream,
+    this.availableRaces,
+    this.availableHeats,
+    this.onActiveRaceChanged,
     this.initialVideoPath,
     this.isDeviceRegistered = true,
     this.isDeviceRegisteredListenable,
@@ -73,7 +81,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
 
   void _onRegistrationChanged() {
     if (!mounted) return;
-    if (_effectiveIsDeviceRegistered && _isLiveCameraMode && !_liveCameraService.isAutoArmed) {
+    if (_effectiveIsDeviceRegistered && !_liveCameraService.isAutoArmed) {
       _liveCameraService.setAutoArmed(true);
       widget.onPresenceUpdate?.call(
         isOpen: true,
@@ -91,6 +99,14 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   StreamSubscription<List<TimingObservation>>? _observationSubscription;
   StreamSubscription<List<Race>>? _raceSubscription;
   StreamSubscription<Map<String, dynamic>?>? _eventT0Subscription;
+  StreamSubscription<Map<String, dynamic>?>? _activeRaceSubscription;
+  late Race _activeRace;
+  late Heat _activeHeat;
+  late List<Race> _latestRaces;
+  late List<Heat> _latestHeats;
+  String? _pendingRemoteRaceId;
+  String? _pendingRemoteHeatId;
+  String? _lastAppliedActiveRaceTimestamp;
   bool _hasReceivedInitialEventT0Snapshot = false;
   Timer? _recUiTimer;
   Timer? _presenceTimer;
@@ -124,6 +140,16 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _activeRace = widget.race;
+    _activeHeat = widget.heat;
+    _latestRaces = List<Race>.from(widget.availableRaces ?? [widget.race]);
+    if (!_latestRaces.any((r) => r.id == _activeRace.id)) {
+      _latestRaces.insert(0, _activeRace);
+    }
+    _latestHeats = List<Heat>.from(widget.availableHeats ?? [widget.heat]);
+    if (!_latestHeats.any((h) => h.id == _activeHeat.id)) {
+      _latestHeats.insert(0, _activeHeat);
+    }
     final primaryCam = widget.cameraSyncEngine.primaryCamera;
     final fps = primaryCam?.fps ?? 120;
 
@@ -134,7 +160,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       t0StartFrame: 0,
       finishEstimateFrame: 1370,
       cameraId: primaryCam?.cameraId ?? 'cam_finish_inline',
-      raceId: widget.race.id,
+      raceId: _activeRace.id,
       initialFrame: 1370,
     );
 
@@ -143,7 +169,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
     });
 
     // Initialize default markings for athletes in this heat
-    for (final lane in widget.heat.lanes) {
+    for (final lane in _activeHeat.lanes) {
       _torsoAlignedConfirmations[lane.laneNumber] = false;
     }
 
@@ -171,21 +197,21 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       _liveCameraService.timestampConfig.copyWith(
         tournamentName: widget.event.name.isNotEmpty
             ? widget.event.name
-            : '${widget.race.category} ${widget.race.discipline}',
-        matchId: '${widget.race.discipline} H${widget.heat.heatNumber}',
+            : '${_activeRace.category} ${_activeRace.discipline}',
+        matchId: '${_activeRace.discipline} H${_activeHeat.heatNumber}',
         cameraLabel: primaryCam?.cameraName ?? 'Finish Line Cam A',
       ),
     );
     _liveCameraService.addListener(_onCameraUpdated);
     widget.isDeviceRegisteredListenable?.addListener(_onRegistrationChanged);
     _liveCameraService.initialize();
+    if (_effectiveIsDeviceRegistered) {
+      _liveCameraService.setAutoArmed(true);
+    }
     if (widget.startInLiveCameraMode &&
         !widget.autoAdjudicateOnOpen &&
         (widget.initialVideoPath == null || widget.initialVideoPath!.isEmpty)) {
       _isLiveCameraMode = true;
-      if (_effectiveIsDeviceRegistered) {
-        _liveCameraService.setAutoArmed(true);
-      }
     }
 
     if (widget.onPresenceUpdate != null) {
@@ -239,10 +265,18 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
     }
 
     if (widget.raceStream != null) {
-      _lastRemoteRaceState = widget.race.state;
+      _lastRemoteRaceState = _activeRace.state;
       _raceSubscription = widget.raceStream!.listen(
         (races) {
-          final match = races.where((r) => r.id == widget.race.id).toList();
+          _latestRaces = races;
+          if (_pendingRemoteRaceId != null) {
+            _tryResolveAndApplyRemoteRace(
+              _pendingRemoteRaceId!,
+              _pendingRemoteHeatId,
+              sourceLabel: 'Starter',
+            );
+          }
+          final match = races.where((r) => r.id == _activeRace.id).toList();
           if (match.isEmpty) return;
           final remoteState = match.first.state;
           if (!_hasReceivedInitialRaceSnapshot) {
@@ -257,9 +291,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
               _liveCameraService.isRecording) {
             // False-start recall: stop recording cleanly
             _liveCameraService.stopVideoRecording(
-              raceId: widget.race.id,
-              heatId: widget.heat.id,
-              discipline: '${widget.race.category} ${widget.race.discipline}',
+              raceId: _activeRace.id,
+              heatId: _activeHeat.id,
+              discipline: '${_activeRace.category} ${_activeRace.discipline}',
             );
             _recUiTimer?.cancel();
             if (mounted) {
@@ -281,6 +315,27 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       );
     }
 
+    if (widget.activeRaceSelectionStream != null) {
+      _activeRaceSubscription = widget.activeRaceSelectionStream!.listen(
+        (selection) {
+          if (selection == null) return;
+          final raceId = selection['raceId'] as String?;
+          final heatId = selection['heatId'] as String?;
+          final heatNumber = (selection['heatNumber'] as num?)?.toInt();
+          final updatedAt = selection['updatedAt'] as String?;
+          if (raceId == null || raceId.isEmpty) return;
+          if (updatedAt != null && updatedAt == _lastAppliedActiveRaceTimestamp) return;
+          _lastAppliedActiveRaceTimestamp = updatedAt;
+          _tryResolveAndApplyRemoteRace(raceId, heatId, sourceLabel: 'Starter', heatNumber: heatNumber);
+        },
+        onError: (e) {
+          if (mounted) {
+            setState(() => _broadcastStatusText = 'Active Race Stream Error: $e');
+          }
+        },
+      );
+    }
+
     if (widget.eventT0SignalStream != null) {
       _eventT0Subscription = widget.eventT0SignalStream!.listen(
         (signal) {
@@ -294,6 +349,11 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
           }
           if (sigId != null && sigId.isNotEmpty && !_seenT0Ids.contains(sigId)) {
             _seenT0Ids.add(sigId);
+            final sigRaceId = signal?['raceId'] as String?;
+            final sigHeatId = signal?['heatId'] as String?;
+            if (sigRaceId != null && sigRaceId.isNotEmpty) {
+              _tryResolveAndApplyRemoteRace(sigRaceId, sigHeatId, sourceLabel: 'Start Gun');
+            }
             _handleRemoteT0Signal('Start Gun T0');
           }
         },
@@ -313,6 +373,82 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _runAITorsoAutoAdjudication();
       });
+    }
+  }
+
+  void _tryResolveAndApplyRemoteRace(String raceId, String? heatId, {String? sourceLabel, int? heatNumber}) {
+    final race = _latestRaces.where((r) => r.id == raceId).firstOrNull;
+    if (race == null) {
+      _pendingRemoteRaceId = raceId;
+      _pendingRemoteHeatId = heatId;
+      return;
+    }
+    final heatsForRace = _latestHeats.where((h) => h.raceId == race.id).toList();
+    final heat = (heatId != null && heatId.isNotEmpty)
+        ? (heatsForRace.where((h) => h.id == heatId).firstOrNull ??
+            heatsForRace.firstOrNull ??
+            Heat(
+              id: heatId,
+              raceId: race.id,
+              heatNumber: heatNumber ?? 1,
+              lanes: const [],
+            ))
+        : (heatsForRace.firstOrNull ??
+            Heat(
+              id: race.activeHeatId ?? 'heat_${race.id}_1',
+              raceId: race.id,
+              heatNumber: heatNumber ?? 1,
+              lanes: const [],
+            ));
+    _pendingRemoteRaceId = null;
+    _pendingRemoteHeatId = null;
+    _applyActiveRaceHeat(race, heat, sourceLabel: sourceLabel);
+  }
+
+  void _applyActiveRaceHeat(Race race, Heat heat, {String? sourceLabel}) {
+    final isSame = _activeRace.id == race.id && _activeHeat.id == heat.id;
+    if (isSame) {
+      if (mounted) {
+        setState(() {
+          _activeRace = race;
+          _activeHeat = heat;
+        });
+      }
+      return;
+    }
+    final primaryCam = widget.cameraSyncEngine.primaryCamera;
+    if (mounted) {
+      setState(() {
+        _activeRace = race;
+        _activeHeat = heat;
+        _lastRemoteRaceState = race.state;
+        _markedCrossingFrames.clear();
+        _autoCrossingMarks.clear();
+        _torsoAlignedConfirmations.clear();
+        for (final lane in heat.lanes) {
+          _torsoAlignedConfirmations[lane.laneNumber] = false;
+        }
+      });
+      _liveCameraService.updateTimestampConfig(
+        _liveCameraService.timestampConfig.copyWith(
+          tournamentName: widget.event.name.isNotEmpty
+              ? widget.event.name
+              : '${race.category} ${race.discipline}',
+          matchId: '${race.discipline} H${heat.heatNumber}',
+          cameraLabel: primaryCam?.cameraName ?? 'Finish Line Cam A',
+        ),
+      );
+      widget.onActiveRaceChanged?.call(race, heat);
+      if (sourceLabel != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Race set by $sourceLabel: ${race.category} ${race.discipline} — Heat ${heat.heatNumber}',
+            ),
+            backgroundColor: TrueLapColors.emeraldVerified,
+          ),
+        );
+      }
     }
   }
 
@@ -357,6 +493,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
     _observationSubscription?.cancel();
     _raceSubscription?.cancel();
     _eventT0Subscription?.cancel();
+    _activeRaceSubscription?.cancel();
     _videoPlayerController?.removeListener(_onVideoTick);
     _videoPlayerController?.dispose();
     _liveCameraService.removeListener(_onCameraUpdated);
@@ -377,7 +514,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       if (mounted && _effectiveIsDeviceRegistered) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('T0 ($sourceLabel) received, but camera is disarmed. Tap ARM T0 to auto-record.'),
+            content: Text('T0 ($sourceLabel) received, but camera is disarmed.'),
             backgroundColor: TrueLapColors.amberWarning,
           ),
         );
@@ -388,13 +525,13 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       await _liveCameraService.initialize();
     }
     final window = _autoStopEnabled
-        ? LiveCameraService.recommendedRecordWindowForDiscipline(widget.race.discipline)
+        ? LiveCameraService.recommendedRecordWindowForDiscipline(_activeRace.discipline)
         : null;
     await _liveCameraService.triggerAutoRecordOnT0(
       recordWindow: window,
-      raceId: widget.race.id,
-      heatId: widget.heat.id,
-      discipline: '${widget.race.category} ${widget.race.discipline}',
+      raceId: _activeRace.id,
+      heatId: _activeHeat.id,
+      discipline: '${_activeRace.category} ${_activeRace.discipline}',
       onAutoStopped: () async {
         final recorded = _liveCameraService.lastRecordedVideo;
         if (recorded != null) {
@@ -402,11 +539,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
         }
         if (mounted) {
           setState(() => _isLiveCameraMode = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Auto-Capture Complete! Finish video saved locally and ready for winner review.'),
-              backgroundColor: TrueLapColors.emeraldVerified,
-            ),
+          _showNonBlockingTopNotice(
+            'Auto-Capture Complete! Finish video saved locally and ready for winner review.',
+            color: TrueLapColors.emeraldVerified,
           );
         }
       },
@@ -439,6 +574,71 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
         ),
       );
     }
+  }
+
+  /// Displays a compact, auto-dismissing top toast so it never blocks bottom
+  /// capture, playback, or review buttons.
+  void _showNonBlockingTopNotice(
+    String message, {
+    Color color = TrueLapColors.emeraldVerified,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    if (!mounted) return;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+    late final OverlayEntry entry;
+    var removed = false;
+    void dismiss() {
+      if (removed) return;
+      removed = true;
+      entry.remove();
+    }
+
+    entry = OverlayEntry(
+      builder: (ctx) => Positioned(
+        top: MediaQuery.paddingOf(ctx).top + kToolbarHeight + 8,
+        left: 12,
+        right: 12,
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: const [
+                BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2)),
+              ],
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: dismiss,
+                  child: const Padding(
+                    padding: EdgeInsets.all(2),
+                    child: Icon(Icons.close, color: Colors.white, size: 16),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    overlay.insert(entry);
+    Timer(duration, dismiss);
   }
 
   void _startRecUiTimer() {
@@ -474,7 +674,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
         t0StartFrame: 0,
         finishEstimateFrame: totalFrames ~/ 2,
         cameraId: _controller.state.cameraId,
-        raceId: widget.race.id,
+        raceId: _activeRace.id,
         initialFrame: 0,
       )..addListener(() {
           if (mounted) setState(() {});
@@ -520,7 +720,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
       await SharePlus.instance.share(
         ShareParams(
           files: [file],
-          text: '$subject — ${widget.race.category} ${widget.race.discipline}',
+          text: '$subject — ${_activeRace.category} ${_activeRace.discipline}',
         ),
       );
     } catch (e) {
@@ -535,9 +735,9 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   Future<void> _toggleVideoRecording() async {
     if (_liveCameraService.isRecording) {
       final file = await _liveCameraService.stopVideoRecording(
-        raceId: widget.race.id,
-        heatId: widget.heat.id,
-        discipline: '${widget.race.category} ${widget.race.discipline}',
+        raceId: _activeRace.id,
+        heatId: _activeHeat.id,
+        discipline: '${_activeRace.category} ${_activeRace.discipline}',
       );
       _recUiTimer?.cancel();
       if (file != null) {
@@ -634,7 +834,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
 
   void _runAITorsoAutoAdjudication() {
     final result = _visionPipeline.processHeatVideo(
-      heat: widget.heat,
+      heat: _activeHeat,
       totalFrames: _controller.state.totalFrames,
       fps: _controller.state.fps,
       t0StartFrame: _controller.state.t0StartFrame,
@@ -659,7 +859,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
 
   void _runHardwareGateAutoAdjudication() {
     final marks = AutomatedCrossingService.simulateHardwarePhotocellHeatCrossings(
-      heat: widget.heat,
+      heat: _activeHeat,
       fps: _controller.state.fps,
       t0StartFrame: _controller.state.t0StartFrame,
       t0StartMicros: 0,
@@ -682,13 +882,13 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
 
   void _runMultiModalFusion() {
     final aiMarks = AutomatedCrossingService.detectCrossingsAITorso(
-      heat: widget.heat,
+      heat: _activeHeat,
       fps: _controller.state.fps,
       t0StartFrame: _controller.state.t0StartFrame,
       finishLineX: _hairlineX,
     );
     final hwMarks = AutomatedCrossingService.simulateHardwarePhotocellHeatCrossings(
-      heat: widget.heat,
+      heat: _activeHeat,
       fps: _controller.state.fps,
       t0StartFrame: _controller.state.t0StartFrame,
       t0StartMicros: 0,
@@ -749,7 +949,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
 
     // Sort annotated crossings by crossing frame
     final List<AthleteCrossingAnnotation> crossings = [];
-    final sortedLanes = List<Lane>.from(widget.heat.lanes)
+    final sortedLanes = List<Lane>.from(_activeHeat.lanes)
       ..sort((a, b) {
         final frameA = _markedCrossingFrames[a.laneNumber] ?? 999999;
         final frameB = _markedCrossingFrames[b.laneNumber] ?? 999999;
@@ -791,15 +991,15 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
 
     final rawVideoHash = _liveCameraService.lastVideoSha256 ??
         sha256.convert(utf8.encode(
-          '${widget.race.id}:${widget.heat.id}:${primaryCam?.cameraId ?? "cam_primary"}:${state.totalFrames}:${state.t0StartFrame}'
+          '${_activeRace.id}:${_activeHeat.id}:${primaryCam?.cameraId ?? "cam_primary"}:${state.totalFrames}:${state.t0StartFrame}'
         )).toString();
 
     final parsedWind = double.tryParse(_windController.text.trim().replaceAll('+', ''));
 
     final evidence = EvidencePackage.createAndSeal(
       evidenceId: const Uuid().v4(),
-      raceId: widget.race.id,
-      heatId: widget.heat.id,
+      raceId: _activeRace.id,
+      heatId: _activeHeat.id,
       cameraId: primaryCam?.cameraId ?? 'cam_finish_inline',
       originalVideoHash: rawVideoHash,
       selectedFrameNumber: state.currentFrame,
@@ -844,7 +1044,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber} Adjudication',
+                '${_activeRace.category} ${_activeRace.discipline} — Heat ${_activeHeat.heatNumber} Adjudication',
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
                 style: const TextStyle(color: TrueLapColors.textWhite, fontSize: 16, fontWeight: FontWeight.w700),
@@ -1020,7 +1220,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                                             currentFrame: state.currentFrame,
                                             t0Frame: state.t0StartFrame,
                                             hairlineX: _hairlineX,
-                                            lanes: widget.heat.lanes,
+                                            lanes: _activeHeat.lanes,
                                             autoMarks: _autoCrossingMarks,
                                             torsoPolygons: _torsoPolygons,
                                             tracks: _activeTracks,
@@ -1380,7 +1580,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                           tooltip: _autoStopEnabled
-                              ? 'Auto-Stop ON (${LiveCameraService.recommendedRecordWindowForDiscipline(widget.race.discipline).inSeconds}s)'
+                              ? 'Auto-Stop ON (${LiveCameraService.recommendedRecordWindowForDiscipline(_activeRace.discipline).inSeconds}s)'
                               : 'Manual Stop (Records until STOP REC)',
                           onPressed: () {
                             setState(() => _autoStopEnabled = !_autoStopEnabled);
@@ -1409,28 +1609,6 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        OutlinedButton.icon(
-                          key: const Key('btn_auto_arm_t0'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _liveCameraService.isAutoArmed ? Colors.amber : Colors.white70,
-                            side: BorderSide(color: _liveCameraService.isAutoArmed ? Colors.amber : Colors.white38),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            minimumSize: const Size(0, 30),
-                          ),
-                          icon: Icon(_liveCameraService.isAutoArmed ? Icons.sensors : Icons.sensors_off, size: 14),
-                          label: Text(
-                            _liveCameraService.isAutoArmed ? 'ARMED (T0)' : 'ARM T0',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-                          ),
-                          onPressed: () {
-                            _liveCameraService.setAutoArmed(!_liveCameraService.isAutoArmed);
-                            widget.onPresenceUpdate?.call(
-                              isOpen: true,
-                              isArmed: _liveCameraService.isAutoArmed,
-                              isRecording: _liveCameraService.isRecording,
-                            );
-                          },
-                        ),
                         ElevatedButton.icon(
                           key: const Key('btn_record_video'),
                           style: ElevatedButton.styleFrom(
@@ -1871,7 +2049,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
                                 final rankByLane = {
                                   for (final r in rankings) r.lane.laneNumber: r,
                                 };
-                                final displayLanes = List<Lane>.from(widget.heat.lanes);
+                                final displayLanes = List<Lane>.from(_activeHeat.lanes);
                                 if (_sortByRank) {
                                   displayLanes.sort((a, b) {
                                     final ra = rankByLane[a.laneNumber];
@@ -1932,7 +2110,7 @@ class _FinishLineWorkspaceScreenState extends State<FinishLineWorkspaceScreen>
   List<({Lane lane, int frame, int elapsedMillis, int deltaMillis, int rank})>
       _computeProvisionalRankings() {
     final raw = <({Lane lane, int frame, int elapsedMillis})>[];
-    for (final lane in widget.heat.lanes) {
+    for (final lane in _activeHeat.lanes) {
       final frame =
           _markedCrossingFrames[lane.laneNumber] ??
           _autoCrossingMarks[lane.laneNumber]?.detectedFrame;

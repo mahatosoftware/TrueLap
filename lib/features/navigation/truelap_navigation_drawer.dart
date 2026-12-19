@@ -333,8 +333,23 @@ class TrueLapNavigationDrawer extends StatelessWidget {
                       _navTile(context, TrueLapNavDestination.trackConfiguration, Icons.straighten, 'Track Configuration'),
                       _navTile(context, TrueLapNavDestination.qualificationRules, Icons.rule, 'Qualification Rules'),
                     ],
-                    if (_has(TournamentPermissions.manageMembers))
-                      _navTile(context, TrueLapNavDestination.userRoleManagement, Icons.admin_panel_settings_outlined, 'User & Role Management'),
+                    _navTile(
+                      context,
+                      TrueLapNavDestination.userRoleManagement,
+                      Icons.admin_panel_settings_outlined,
+                      _has(TournamentPermissions.manageMembers)
+                          ? 'User & Role Management'
+                          : 'Organization Members',
+                    ),
+                  ] else ...[
+                    const Divider(height: 18),
+                    _sectionHeader(context, 'E. ORGANIZATION'),
+                    _navTile(
+                      context,
+                      TrueLapNavDestination.userRoleManagement,
+                      Icons.groups_outlined,
+                      'Organization Members',
+                    ),
                   ],
 
                   const Divider(height: 18),

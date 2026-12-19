@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:truelap/core/auth/auth_models.dart';
 import 'package:truelap/core/auth/membership_repository.dart';
@@ -41,8 +42,12 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
   late final OrganizationGroupService _groupService;
   StreamSubscription<Organization?>? _orgSub;
   StreamSubscription<List<OrganizationJoinRequest>>? _joinRequestsSub;
+  StreamSubscription<List<OrganizationMember>>? _orgMembersSub;
 
   final List<OrganizationMembership> _members = [];
+  final Map<String, String> _memberNames = {};
+  final Map<String, String> _memberEmails = {};
+  final Set<String> _fetchedUserIds = {};
   final List<OrganizationJoinRequest> _joinRequests = [];
   final List<UserInvitation> _invitations = [];
   final List<CustomRole> _customRoles = [];
@@ -53,6 +58,17 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
     _tabController = TabController(length: 3, vsync: this);
     _org = widget.organization;
     _groupService = widget.groupService ?? OrganizationGroupService();
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser != null && currentUser.uid == widget.currentUserId) {
+        if ((currentUser.displayName ?? '').trim().isNotEmpty) {
+          _memberNames[currentUser.uid] = currentUser.displayName!.trim();
+        }
+        if ((currentUser.email ?? '').trim().isNotEmpty) {
+          _memberEmails[currentUser.uid] = currentUser.email!.trim();
+        }
+      }
+    } catch (_) {}
     _orgSub = widget.organizationStream?.listen((remoteOrg) {
       if (!mounted || remoteOrg == null) return;
       setState(() {
@@ -68,10 +84,76 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
         _joinRequests
           ..clear()
           ..addAll(requests);
+        for (final req in requests) {
+          if (req.applicantName.trim().isNotEmpty) {
+            _memberNames[req.userId] = req.applicantName.trim();
+          }
+          if (req.applicantEmail.trim().isNotEmpty) {
+            _memberEmails[req.userId] = req.applicantEmail.trim();
+          }
+        }
       });
+    });
+    _orgMembersSub = FirestoreService()
+        .streamOrganizationMembers(widget.organizationId)
+        .listen((remoteMembers) {
+      if (!mounted) return;
+      setState(() {
+        for (final rm in remoteMembers) {
+          if (rm.displayName.trim().isNotEmpty) {
+            _memberNames[rm.userId] = rm.displayName.trim();
+          }
+          if (rm.email.trim().isNotEmpty) {
+            _memberEmails[rm.userId] = rm.email.trim();
+          }
+          if (!_members.any((m) => m.userId == rm.userId)) {
+            _members.add(
+              OrganizationMembership(
+                userId: rm.userId,
+                organizationId: widget.organizationId,
+                roleIds: rm.roles.map((r) => r.name.toUpperCase()).toList(),
+                joinedAt: rm.grantedAt,
+                updatedAt: DateTime.now(),
+              ),
+            );
+          }
+        }
+      });
+      _fetchMissingMemberNames();
     });
     _loadData();
     _refreshOrganization();
+  }
+
+  Future<void> _fetchMissingMemberNames() async {
+    for (final m in _members) {
+      if (_memberNames.containsKey(m.userId) || _fetchedUserIds.contains(m.userId)) {
+        continue;
+      }
+      _fetchedUserIds.add(m.userId);
+      try {
+        final profile = await FirestoreService().getUserContext(m.userId);
+        if (!mounted || profile == null) continue;
+        final name = (profile['displayName'] as String?)?.trim() ??
+            (profile['name'] as String?)?.trim() ??
+            '';
+        final email = (profile['email'] as String?)?.trim() ?? '';
+        if (name.isNotEmpty || email.isNotEmpty) {
+          setState(() {
+            if (name.isNotEmpty) _memberNames[m.userId] = name;
+            if (email.isNotEmpty) _memberEmails[m.userId] = email;
+          });
+        }
+      } catch (_) {}
+    }
+  }
+
+  String _resolveMemberDisplayName(String userId) {
+    final name = _memberNames[userId]?.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    final email = _memberEmails[userId]?.trim() ?? '';
+    if (email.isNotEmpty) return email;
+    return 'User $userId';
   }
 
   Future<void> _refreshOrganization() async {
@@ -88,57 +170,65 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
   }
 
   void _loadData() {
-    // Populate sample active members for immediate interaction
     _members.clear();
-    _members.addAll([
-      OrganizationMembership(
-        userId: widget.currentUserId,
-        organizationId: widget.organizationId,
-        roleIds: const ['ORGANIZATION_OWNER'],
-        joinedAt: DateTime(2026, 1, 1),
-        updatedAt: DateTime(2026, 1, 1),
-      ),
-      OrganizationMembership(
-        userId: 'usr_admin_02',
-        organizationId: widget.organizationId,
-        roleIds: const ['ORGANIZATION_ADMINISTRATOR'],
-        joinedAt: DateTime(2026, 2, 10),
-        updatedAt: DateTime(2026, 2, 10),
-      ),
-      OrganizationMembership(
-        userId: 'usr_judge_01',
-        organizationId: widget.organizationId,
-        roleIds: const ['CHIEF_JUDGE'],
-        joinedAt: DateTime(2026, 3, 1),
-        updatedAt: DateTime(2026, 3, 1),
-      ),
-    ]);
-
     _customRoles.clear();
-    _customRoles.addAll([
-      CustomRole(
-        roleId: 'role_finish_reviewer',
-        organizationId: widget.organizationId,
-        roleName: 'Finish-Line Reviewer',
-        description: 'Assists judge with photo-finish alignment without final approval rights',
-        permissionIds: const {
-          TrueLapPermissions.eventRead,
-          TrueLapPermissions.evidenceRead,
-          TrueLapPermissions.evidenceAnnotate,
-          TrueLapPermissions.judgeReview,
-        },
-        createdBy: widget.currentUserId,
-        createdAt: DateTime(2026, 2, 15),
-        updatedAt: DateTime(2026, 2, 15),
-      ),
-    ]);
+    if (widget.organization == null) {
+      // Standalone/demo preview fallback when no persisted organization is provided
+      _members.addAll([
+        OrganizationMembership(
+          userId: widget.currentUserId,
+          organizationId: widget.organizationId,
+          roleIds: const ['ORGANIZATION_OWNER'],
+          joinedAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+        OrganizationMembership(
+          userId: 'usr_admin_02',
+          organizationId: widget.organizationId,
+          roleIds: const ['ORGANIZATION_ADMINISTRATOR'],
+          joinedAt: DateTime(2026, 2, 10),
+          updatedAt: DateTime(2026, 2, 10),
+        ),
+        OrganizationMembership(
+          userId: 'usr_judge_01',
+          organizationId: widget.organizationId,
+          roleIds: const ['CHIEF_JUDGE'],
+          joinedAt: DateTime(2026, 3, 1),
+          updatedAt: DateTime(2026, 3, 1),
+        ),
+      ]);
+
+      _customRoles.addAll([
+        CustomRole(
+          roleId: 'role_finish_reviewer',
+          organizationId: widget.organizationId,
+          roleName: 'Finish-Line Reviewer',
+          description: 'Assists judge with photo-finish alignment without final approval rights',
+          permissionIds: const {
+            TrueLapPermissions.eventRead,
+            TrueLapPermissions.evidenceRead,
+            TrueLapPermissions.evidenceAnnotate,
+            TrueLapPermissions.judgeReview,
+          },
+          createdBy: widget.currentUserId,
+          createdAt: DateTime(2026, 2, 15),
+          updatedAt: DateTime(2026, 2, 15),
+        ),
+      ]);
+    }
     _syncOrgMembers();
+    _fetchMissingMemberNames();
   }
 
   void _syncOrgMembers() {
     final org = _org;
     if (org == null) return;
-    for (final uid in org.memberIds) {
+    final allUids = <String>{
+      if (org.createdBy.trim().isNotEmpty) org.createdBy.trim(),
+      ...org.adminIds.where((id) => id.trim().isNotEmpty),
+      ...org.memberIds.where((id) => id.trim().isNotEmpty),
+    };
+    for (final uid in allUids) {
       if (_members.any((m) => m.userId == uid)) continue;
       final isAdmin = org.adminIds.contains(uid);
       final isOwner = org.createdBy == uid;
@@ -165,6 +255,7 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
   void dispose() {
     _orgSub?.cancel();
     _joinRequestsSub?.cancel();
+    _orgMembersSub?.cancel();
     _tabController.dispose();
     super.dispose();
   }
@@ -487,57 +578,96 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
           ),
         ),
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: _members.length,
-            separatorBuilder: (_, _) => const Divider(color: TrueLapColors.cardBorder, height: 1),
-            itemBuilder: (context, index) {
-        final member = _members[index];
-        final isOwner = member.roleIds.contains('ORGANIZATION_OWNER');
+          child: Builder(
+            builder: (context) {
+              final theme = Theme.of(context);
+              final isDark = theme.brightness == Brightness.dark;
+              final onSurface = theme.colorScheme.onSurface;
+              final rowAltBg = isDark
+                  ? TrueLapColors.darkSurface.withValues(alpha: 0.5)
+                  : theme.colorScheme.surfaceContainerLow;
+              final chipBg = isDark
+                  ? TrueLapColors.darkCard
+                  : theme.colorScheme.surfaceContainerHighest;
+              final chipBorder = isDark
+                  ? TrueLapColors.cardBorder
+                  : theme.dividerColor;
+              final chipText = isDark
+                  ? TrueLapColors.cyanAccent
+                  : TrueLapColors.electricBlue;
 
-        return Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-          color: index.isEven ? TrueLapColors.darkSurface.withValues(alpha: 0.5) : Colors.transparent,
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: isOwner ? TrueLapColors.goldMedal.withValues(alpha: 0.2) : TrueLapColors.electricBlue.withValues(alpha: 0.2),
-                child: Icon(
-                  isOwner ? Icons.workspace_premium : Icons.person,
-                  color: isOwner ? TrueLapColors.goldMedal : TrueLapColors.electricBlue,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'User ${member.userId}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: member.roleIds.map((r) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: TrueLapColors.darkCard,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: TrueLapColors.cardBorder),
+              return ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: _members.length,
+                separatorBuilder: (_, _) => Divider(color: chipBorder, height: 1),
+                itemBuilder: (context, index) {
+                  final member = _members[index];
+                  final isOwner = member.roleIds.contains('ORGANIZATION_OWNER');
+
+                  return Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                    color: index.isEven ? rowAltBg : Colors.transparent,
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: isOwner
+                              ? TrueLapColors.goldMedal.withValues(alpha: 0.2)
+                              : TrueLapColors.electricBlue.withValues(alpha: 0.16),
+                          child: Icon(
+                            isOwner ? Icons.workspace_premium : Icons.person,
+                            color: isOwner
+                                ? TrueLapColors.goldMedal
+                                : TrueLapColors.electricBlue,
                           ),
-                          child: Text(
-                            r.replaceAll('_', ' '),
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: TrueLapColors.cyanAccent),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _resolveMemberDisplayName(member.userId),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: onSurface,
+                                ),
+                              ),
+                              if (_memberEmails[member.userId]?.isNotEmpty == true &&
+                                  _memberNames[member.userId]?.isNotEmpty == true)
+                                Text(
+                                  _memberEmails[member.userId]!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: member.roleIds.map((r) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: chipBg,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(color: chipBorder),
+                                    ),
+                                    child: Text(
+                                      r.replaceAll('_', ' '),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: chipText,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
                           ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
+                        ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
@@ -553,7 +683,9 @@ class _MembersAndAccessScreenState extends State<MembersAndAccessScreen> with Si
           ),
         );
       },
-    ),
+    );
+            },
+          ),
         ),
       ],
     );

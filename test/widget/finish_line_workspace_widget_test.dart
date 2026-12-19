@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:truelap/core/models/domain_models.dart';
@@ -517,5 +518,95 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_toggle_sort_by_rank')));
     await tester.pumpAndSettle();
     expect(find.text('Order: Lane'), findsOneWidget);
+  });
+
+  testWidgets('FinishLineWorkspaceScreen updates active race and heat when Starter broadcasts selection', (tester) async {
+    tester.view.physicalSize = const Size(1024, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final event = Event(
+      id: 'evt_1',
+      orgId: 'org_1',
+      name: 'District Meet 2026',
+      venue: 'Main Track',
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 1)),
+    );
+
+    const heat1 = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(laneNumber: 1, participantId: 'p1', participantName: 'Aryan', bibNumber: '101', teamName: 'Alpha'),
+      ],
+    );
+    const race1 = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat2 = Heat(
+      id: 'heat_2',
+      raceId: 'race_2',
+      heatNumber: 2,
+      lanes: [
+        Lane(laneNumber: 2, participantId: 'p2', participantName: 'Meera', bibNumber: '205', teamName: 'Beta'),
+      ],
+    );
+    const race2 = Race(
+      id: 'race_2',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Girls U-18',
+      discipline: '200m',
+      distanceMeters: 200,
+    );
+
+    final activeRaceController = StreamController<Map<String, dynamic>?>.broadcast();
+    addTearDown(activeRaceController.close);
+
+    Race? changedRace;
+    Heat? changedHeat;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FinishLineWorkspaceScreen(
+          event: event,
+          race: race1,
+          heat: heat1,
+          availableRaces: const [race1, race2],
+          availableHeats: const [heat1, heat2],
+          activeRaceSelectionStream: activeRaceController.stream,
+          onActiveRaceChanged: (r, h) {
+            changedRace = r;
+            changedHeat = h;
+          },
+          cameraSyncEngine: MultiCameraSyncEngine(),
+          startInLiveCameraMode: false,
+          onAdjudicationSubmitted: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Boys U-16 100m — Heat 1 Adjudication'), findsOneWidget);
+
+    activeRaceController.add({
+      'raceId': 'race_2',
+      'heatId': 'heat_2',
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+    await tester.pumpAndSettle();
+
+    expect(changedRace?.id, 'race_2');
+    expect(changedHeat?.id, 'heat_2');
+    expect(find.text('Girls U-18 200m — Heat 2 Adjudication'), findsOneWidget);
   });
 }

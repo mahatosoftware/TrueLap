@@ -284,10 +284,56 @@ class FirestoreService {
   Future<void> saveTournament(Tournament tournament) async {
     final firestore = _firestore;
     if (firestore == null) return;
-    await firestore
-        .collection('tournaments')
-        .doc(tournament.id)
-        .set(tournament.toJson(), SetOptions(merge: true));
+    try {
+      await firestore
+          .collection('tournaments')
+          .doc(tournament.id)
+          .set(tournament.toJson(), SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('saveTournament FAILED for ${tournament.id}: $e');
+      rethrow;
+    }
+  }
+
+  /// Fetches a single tournament document by ID from Firestore.
+  Future<Tournament?> getTournamentById(String tournamentId) async {
+    final firestore = _firestore;
+    if (firestore == null || tournamentId.isEmpty) return null;
+    final doc = await firestore.collection('tournaments').doc(tournamentId).get();
+    if (!doc.exists || doc.data() == null) return null;
+    final data = Map<String, dynamic>.from(doc.data()!);
+    if ((data['id'] as String?)?.isNotEmpty != true) {
+      data['id'] = doc.id;
+    }
+    return Tournament.fromJson(data);
+  }
+
+  /// Saves tournament edits inside a Firestore transaction, aborting with a
+  /// [StateError] if the remote document's `updatedAt` timestamp is newer than
+  /// [expectedRemoteUpdatedAt] (prevents stale wizard overwrites).
+  Future<void> saveTournamentWithConcurrencyCheck({
+    required Tournament tournament,
+    String? expectedRemoteUpdatedAt,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null) return;
+    final docRef = firestore.collection('tournaments').doc(tournament.id);
+    await firestore.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (snap.exists && snap.data() != null && expectedRemoteUpdatedAt != null) {
+        final remoteUpdatedAt = snap.data()!['updatedAt']?.toString();
+        if (remoteUpdatedAt != null &&
+            remoteUpdatedAt.isNotEmpty &&
+            remoteUpdatedAt != expectedRemoteUpdatedAt) {
+          throw StateError(
+            'This tournament was modified by another organizer. Please reload before saving.',
+          );
+        }
+      }
+      final payload = Map<String, dynamic>.from(tournament.toJson())
+        ..['updatedAt'] = DateTime.now().toIso8601String();
+      tx.set(docRef, payload, SetOptions(merge: true));
+    });
   }
 
   List<Tournament> _parseOrgTournamentDocs(
@@ -359,8 +405,8 @@ class FirestoreService {
                 controller.add(_parseOrgTournamentDocs(snap.docs));
               }
             },
-            onError: (_) {
-              if (!controller.isClosed) controller.add(const []);
+            onError: (Object e) {
+              debugPrint('streamTournamentsForOrganization fallback error: $e');
             },
           );
     }
@@ -850,6 +896,44 @@ class FirestoreService {
     return firestore.collection('events').doc(eventId).snapshots().map((doc) {
       if (!doc.exists || doc.data() == null) return null;
       final raw = doc.data()!['lastT0Signal'];
+      if (raw is Map<String, dynamic>) return raw;
+      if (raw is Map) return Map<String, dynamic>.from(raw);
+      return null;
+    });
+  }
+
+  /// Broadcasts the currently selected Race and Heat on `events/{eventId}`
+  /// so Photo Finish and other trackside consoles automatically switch to it.
+  Future<void> broadcastEventActiveRace({
+    required String eventId,
+    required String raceId,
+    required String heatId,
+    String? discipline,
+    String? category,
+    int? heatNumber,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null || eventId.isEmpty) return;
+    await firestore.collection('events').doc(eventId).set({
+      'id': eventId,
+      'activeRaceSelection': {
+        'raceId': raceId,
+        'heatId': heatId,
+        if (discipline != null) 'discipline': discipline,
+        if (category != null) 'category': category,
+        if (heatNumber != null) 'heatNumber': heatNumber,
+        'updatedAt': DateTime.now().toIso8601String(),
+      },
+      'updatedAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
+  Stream<Map<String, dynamic>?> streamEventActiveRace(String eventId) {
+    final firestore = _firestore;
+    if (firestore == null || eventId.isEmpty) return Stream.value(null);
+    return firestore.collection('events').doc(eventId).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      final raw = doc.data()!['activeRaceSelection'];
       if (raw is Map<String, dynamic>) return raw;
       if (raw is Map) return Map<String, dynamic>.from(raw);
       return null;

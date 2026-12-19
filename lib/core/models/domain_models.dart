@@ -554,6 +554,7 @@ enum QualificationType {
   topNPerHeat,
   fastestOverall,
   topNPlusFastestRemaining,
+  directFinal,
   manualJudge,
 }
 
@@ -722,6 +723,7 @@ class Participant {
   final String id;
   final String eventId;
   final String? organizationId;
+  final String athleteId;
   final String name;
   final String gender;
   final String dob;
@@ -732,11 +734,16 @@ class Participant {
   final String? qrPayload;
   final double? seedTimeSeconds;
   final String? category;
+  final String? contactPhone;
+  final String? contactEmail;
+  final String nominationSource; // 'manual' | 'csvImport' | 'excelImport' | 'onlinePortal'
+  final String registrationStatus; // 'active' | 'pending' | 'withdrawn' | 'disqualified'
 
   const Participant({
     required this.id,
     required this.eventId,
     this.organizationId,
+    this.athleteId = '',
     required this.name,
     required this.gender,
     required this.dob,
@@ -747,29 +754,52 @@ class Participant {
     this.qrPayload,
     this.seedTimeSeconds,
     this.category,
+    this.contactPhone,
+    this.contactEmail,
+    this.nominationSource = 'manual',
+    this.registrationStatus = 'active',
   });
+
+  /// Returns the explicit unique athlete identifier, falling back to `id` if unset.
+  String get effectiveAthleteId => athleteId.isNotEmpty ? athleteId : id;
 
   Participant copyWith({
     String? organizationId,
+    String? athleteId,
+    String? name,
+    String? gender,
+    String? dob,
+    String? teamName,
+    String? teamColorHex,
+    String? bibNumber,
     AthleteStatus? status,
     double? seedTimeSeconds,
     String? qrPayload,
     String? category,
+    String? contactPhone,
+    String? contactEmail,
+    String? nominationSource,
+    String? registrationStatus,
   }) {
     return Participant(
       id: id,
       eventId: eventId,
       organizationId: organizationId ?? this.organizationId,
-      name: name,
-      gender: gender,
-      dob: dob,
-      teamName: teamName,
-      teamColorHex: teamColorHex,
-      bibNumber: bibNumber,
+      athleteId: athleteId ?? this.athleteId,
+      name: name ?? this.name,
+      gender: gender ?? this.gender,
+      dob: dob ?? this.dob,
+      teamName: teamName ?? this.teamName,
+      teamColorHex: teamColorHex ?? this.teamColorHex,
+      bibNumber: bibNumber ?? this.bibNumber,
       status: status ?? this.status,
       qrPayload: qrPayload ?? this.qrPayload,
       seedTimeSeconds: seedTimeSeconds ?? this.seedTimeSeconds,
       category: category ?? this.category,
+      contactPhone: contactPhone ?? this.contactPhone,
+      contactEmail: contactEmail ?? this.contactEmail,
+      nominationSource: nominationSource ?? this.nominationSource,
+      registrationStatus: registrationStatus ?? this.registrationStatus,
     );
   }
 
@@ -777,6 +807,7 @@ class Participant {
     'id': id,
     'eventId': eventId,
     if (organizationId != null) 'organizationId': organizationId,
+    if (athleteId.isNotEmpty) 'athleteId': athleteId,
     'name': name,
     'gender': gender,
     'dob': dob,
@@ -787,12 +818,17 @@ class Participant {
     'qrPayload': qrPayload,
     'seedTimeSeconds': seedTimeSeconds,
     if (category != null) 'category': category,
+    if (contactPhone != null) 'contactPhone': contactPhone,
+    if (contactEmail != null) 'contactEmail': contactEmail,
+    'nominationSource': nominationSource,
+    'registrationStatus': registrationStatus,
   };
 
   factory Participant.fromJson(Map<String, dynamic> json) => Participant(
     id: json['id'] as String,
     eventId: json['eventId'] as String? ?? '',
     organizationId: json['organizationId'] as String?,
+    athleteId: json['athleteId'] as String? ?? '',
     name: json['name'] as String,
     gender: json['gender'] as String,
     dob: json['dob'] as String? ?? '',
@@ -803,6 +839,10 @@ class Participant {
     qrPayload: json['qrPayload'] as String?,
     seedTimeSeconds: (json['seedTimeSeconds'] as num?)?.toDouble(),
     category: json['category'] as String?,
+    contactPhone: json['contactPhone'] as String?,
+    contactEmail: json['contactEmail'] as String?,
+    nominationSource: json['nominationSource'] as String? ?? 'manual',
+    registrationStatus: json['registrationStatus'] as String? ?? 'active',
   );
 }
 
@@ -940,6 +980,8 @@ class Heat {
   final RoundType? roundType;
   final int? totalHeats;
   final DateTime? scheduledStartTime;
+  final bool isLocked;
+  final String? workflowStatus;
 
   const Heat({
     required this.id,
@@ -951,17 +993,22 @@ class Heat {
     this.roundType,
     this.totalHeats,
     this.scheduledStartTime,
+    this.isLocked = false,
+    this.workflowStatus,
   });
 
   Heat copyWith({
+    String? id,
     List<Lane>? lanes,
     String? status,
     String? roundId,
     RoundType? roundType,
     int? totalHeats,
     DateTime? scheduledStartTime,
+    bool? isLocked,
+    String? workflowStatus,
   }) => Heat(
-    id: id,
+    id: id ?? this.id,
     raceId: raceId,
     heatNumber: heatNumber,
     lanes: lanes ?? this.lanes,
@@ -970,6 +1017,8 @@ class Heat {
     roundType: roundType ?? this.roundType,
     totalHeats: totalHeats ?? this.totalHeats,
     scheduledStartTime: scheduledStartTime ?? this.scheduledStartTime,
+    isLocked: isLocked ?? this.isLocked,
+    workflowStatus: workflowStatus ?? this.workflowStatus,
   );
 
   Map<String, dynamic> toJson() => {
@@ -982,6 +1031,8 @@ class Heat {
     if (roundType != null) 'roundType': roundType!.name,
     if (totalHeats != null) 'totalHeats': totalHeats,
     if (scheduledStartTime != null) 'scheduledStartTime': scheduledStartTime!.toIso8601String(),
+    'isLocked': isLocked,
+    if (workflowStatus != null) 'workflowStatus': workflowStatus,
   };
 
   factory Heat.fromJson(Map<String, dynamic> json) => Heat(
@@ -997,6 +1048,8 @@ class Heat {
     roundType: json['roundType'] != null ? RoundType.values.byName(json['roundType'] as String) : null,
     totalHeats: (json['totalHeats'] as num?)?.toInt(),
     scheduledStartTime: json['scheduledStartTime'] != null ? DateTime.parse(json['scheduledStartTime'] as String) : null,
+    isLocked: json['isLocked'] as bool? ?? false,
+    workflowStatus: json['workflowStatus'] as String?,
   );
 }
 
@@ -1024,11 +1077,12 @@ class Lane {
   });
 
   Lane copyWith({
+    int? laneNumber,
     AthleteStatus? status,
     int? finishTimeMillis,
     int? finishRank,
   }) => Lane(
-    laneNumber: laneNumber,
+    laneNumber: laneNumber ?? this.laneNumber,
     participantId: participantId,
     participantName: participantName,
     bibNumber: bibNumber,
@@ -1199,6 +1253,7 @@ class RankedAthlete {
   final AthleteStatus status;
   final int points;
   final String? qualificationMark;
+  final String? remark;
 
   const RankedAthlete({
     required this.rank,
@@ -1211,6 +1266,7 @@ class RankedAthlete {
     this.status = AthleteStatus.finished,
     this.points = 0,
     this.qualificationMark,
+    this.remark,
   });
 
   RankedAthlete copyWith({
@@ -1224,6 +1280,7 @@ class RankedAthlete {
     AthleteStatus? status,
     int? points,
     String? qualificationMark,
+    String? remark,
   }) => RankedAthlete(
     rank: rank ?? this.rank,
     laneNumber: laneNumber ?? this.laneNumber,
@@ -1235,6 +1292,7 @@ class RankedAthlete {
     status: status ?? this.status,
     points: points ?? this.points,
     qualificationMark: qualificationMark ?? this.qualificationMark,
+    remark: remark ?? this.remark,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1248,6 +1306,7 @@ class RankedAthlete {
     'status': status.name,
     'points': points,
     if (qualificationMark != null) 'qualificationMark': qualificationMark,
+    if (remark != null) 'remark': remark,
   };
 
   factory RankedAthlete.fromJson(Map<String, dynamic> json) => RankedAthlete(
@@ -1261,6 +1320,7 @@ class RankedAthlete {
     status: AthleteStatus.values.byName(json['status'] as String? ?? 'finished'),
     points: (json['points'] as num?)?.toInt() ?? 0,
     qualificationMark: json['qualificationMark'] as String?,
+    remark: json['remark'] as String?,
   );
 }
 
@@ -1286,6 +1346,26 @@ class OfficialResult {
     required this.signedAt,
     this.isPublished = false,
   });
+
+  OfficialResult copyWith({
+    int? version,
+    List<RankedAthlete>? rankings,
+    String? refereeUserId,
+    String? refereeSignature,
+    DateTime? signedAt,
+    bool? isPublished,
+  }) =>
+      OfficialResult(
+        id: id,
+        raceId: raceId,
+        heatId: heatId,
+        version: version ?? this.version,
+        rankings: rankings ?? this.rankings,
+        refereeUserId: refereeUserId ?? this.refereeUserId,
+        refereeSignature: refereeSignature ?? this.refereeSignature,
+        signedAt: signedAt ?? this.signedAt,
+        isPublished: isPublished ?? this.isPublished,
+      );
 
   Map<String, dynamic> toJson() => {
     'id': id,

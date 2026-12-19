@@ -167,4 +167,77 @@ void main() {
     expect(find.byKey(const Key('btn_marks')), findsOneWidget);
     expect(find.byKey(const Key('btn_false_start')), findsOneWidget);
   });
+
+  testWidgets('StarterScreen allows setting active race and heat and notifies callback', (tester) async {
+    const heat1 = Heat(
+      id: 'heat_1',
+      raceId: 'race_1',
+      heatNumber: 1,
+      lanes: [
+        Lane(laneNumber: 1, participantId: 'p1', participantName: 'Aryan', bibNumber: '101', teamName: 'Alpha'),
+      ],
+    );
+    const race1 = Race(
+      id: 'race_1',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Boys U-16',
+      discipline: '100m',
+      distanceMeters: 100,
+    );
+
+    const heat2 = Heat(
+      id: 'heat_2',
+      raceId: 'race_2',
+      heatNumber: 2,
+      lanes: [
+        Lane(laneNumber: 4, participantId: 'p2', participantName: 'Meera', bibNumber: '205', teamName: 'Beta'),
+      ],
+    );
+    const race2 = Race(
+      id: 'race_2',
+      eventId: 'evt_1',
+      sportType: 'ATHLETICS',
+      category: 'Girls U-18',
+      discipline: '200m',
+      distanceMeters: 200,
+    );
+
+    Race? selectedRace;
+    Heat? selectedHeat;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StarterScreen(
+          race: race1,
+          heat: heat1,
+          availableRaces: const [race1, race2],
+          availableHeats: const [heat1, heat2],
+          onRaceHeatSelected: (r, h) async {
+            selectedRace = r;
+            selectedHeat = h;
+          },
+          onStartTriggered: () {},
+          onFalseStartAborted: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Boys U-16 100m — Heat 1'), findsOneWidget);
+    expect(find.textContaining('L1:'), findsOneWidget);
+    expect(find.text('#101 • Alpha'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('starter_set_race_btn')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('starter_pick_race_2_heat_2')));
+    await tester.pumpAndSettle();
+
+    expect(selectedRace?.id, 'race_2');
+    expect(selectedHeat?.id, 'heat_2');
+    expect(find.text('Girls U-18 200m — Heat 2'), findsOneWidget);
+    expect(find.textContaining('L4:'), findsOneWidget);
+    expect(find.text('#205 • Beta'), findsOneWidget);
+  });
 }

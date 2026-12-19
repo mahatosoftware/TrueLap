@@ -38,17 +38,25 @@ class QualificationOutcome {
 }
 
 class QualificationEngine {
-  /// Evaluates official results across all heats in a round and determines qualifiers according to rule (Q + q).
+  /// Evaluates official results across all heats in a round and determines qualifiers according to [rule].
+  ///
+  /// When [isFieldEvent] is true, higher marks (distance/height stored in millimeters inside `elapsedMillis`)
+  /// are ranked better than lower marks.
+  /// When [requirePublishedResults] is true, unpublished/unapproved results are treated as missing.
   static QualificationOutcome evaluateQualification({
     required List<Heat> heatsInRound,
     required List<OfficialResult> completedResults,
     required QualificationRule rule,
+    Set<String> manualSelectedBibs = const {},
+    bool isFieldEvent = false,
+    bool requirePublishedResults = false,
   }) {
     final Map<String, OfficialResult> resultMap = {
-      for (final res in completedResults) res.heatId: res,
+      for (final res in completedResults)
+        if (!requirePublishedResults || res.isPublished) res.heatId: res,
     };
 
-    // 1. Verify all heats in the round have official results
+    // 1. Verify all heats in the round have official (and approved when required) results
     final List<String> missingHeats = [];
     for (final heat in heatsInRound) {
       if (!resultMap.containsKey(heat.id)) {
@@ -63,22 +71,32 @@ class QualificationEngine {
       );
     }
 
+    int compareMarks(int a, int b) =>
+        isFieldEvent ? b.compareTo(a) : a.compareTo(b);
+
     final List<QualifiedAthlete> directQualifiers = [];
     final List<QualifiedAthlete> candidatesForTime = [];
     final List<RankedAthlete> nonQualifiers = [];
 
-    // 2. Select top Q qualifiers per heat
+    // 2. Partition finishers based on qualification rule type
     for (final heat in heatsInRound) {
       final result = resultMap[heat.id]!;
-      // Filter only finished athletes
       final finishers = result.rankings
           .where((r) => r.status == AthleteStatus.finished && r.elapsedMillis > 0)
           .toList()
-        ..sort((a, b) => a.elapsedMillis.compareTo(b.elapsedMillis));
+        ..sort((a, b) => compareMarks(a.elapsedMillis, b.elapsedMillis));
 
       for (int i = 0; i < finishers.length; i++) {
         final athlete = finishers[i];
-        if (i < rule.qualifiersPerHeat) {
+        final isDirectQ = switch (rule.type) {
+          QualificationType.topNPerHeat || QualificationType.topNPlusFastestRemaining =>
+            i < rule.qualifiersPerHeat,
+          QualificationType.directFinal => true,
+          QualificationType.manualJudge => manualSelectedBibs.contains(athlete.bibNumber),
+          QualificationType.fastestOverall => false,
+        };
+
+        if (isDirectQ) {
           directQualifiers.add(QualifiedAthlete(
             athlete: athlete.copyWith(qualificationMark: 'Q'),
             sourceHeatId: heat.id,
@@ -102,13 +120,20 @@ class QualificationEngine {
       nonQualifiers.addAll(nonFinishers);
     }
 
-    // 3. Select fastest q qualifiers from remaining candidates across all heats
-    candidatesForTime.sort((a, b) => a.totalTimeMillis.compareTo(b.totalTimeMillis));
+    // 3. Select best q qualifiers from remaining candidates across all heats
+    candidatesForTime.sort((a, b) => compareMarks(a.totalTimeMillis, b.totalTimeMillis));
+
+    final int timeQuota = switch (rule.type) {
+      QualificationType.topNPerHeat => 0,
+      QualificationType.fastestOverall => rule.totalTargetFinalists,
+      QualificationType.topNPlusFastestRemaining => rule.fastestAdditionalCount,
+      QualificationType.directFinal || QualificationType.manualJudge => 0,
+    };
 
     final List<QualifiedAthlete> timeQualifiers = [];
     for (int i = 0; i < candidatesForTime.length; i++) {
       final candidate = candidatesForTime[i];
-      if (i < rule.fastestAdditionalCount) {
+      if (i < timeQuota) {
         timeQualifiers.add(QualifiedAthlete(
           athlete: candidate.athlete.copyWith(qualificationMark: 'q'),
           sourceHeatId: candidate.sourceHeatId,
@@ -121,7 +146,13 @@ class QualificationEngine {
       }
     }
 
-    final allQualifiers = [...directQualifiers, ...timeQualifiers];
+    final seenBibs = <String>{};
+    final allQualifiers = <QualifiedAthlete>[];
+    for (final q in [...directQualifiers, ...timeQualifiers]) {
+      if (seenBibs.add(q.athlete.bibNumber)) {
+        allQualifiers.add(q);
+      }
+    }
 
     return QualificationOutcome(
       isReady: true,
@@ -185,6 +216,7 @@ class QualificationEngine {
 
     // Annotate generated heats with round metadata
     return heats.map((h) => h.copyWith(
+      id: '${raceId}_${targetRoundId}_heat_${h.heatNumber}',
       roundId: targetRoundId,
       roundType: targetRoundType,
       totalHeats: heats.length,

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:truelap/core/auth/hierarchical_rbac_models.dart';
 import 'package:truelap/core/auth/membership_repository.dart';
@@ -30,6 +31,7 @@ import 'package:truelap/features/camera_evidence/recordings_browser_screen.dart'
 import 'package:truelap/features/devices/device_hub_screen.dart';
 import 'package:truelap/features/devices/qr_scanner_dialog.dart';
 import 'package:truelap/features/events/event_setup_wizard_screen.dart';
+import 'package:truelap/features/events/tournament_management_hub_screen.dart';
 import 'package:truelap/features/events/tournament_members_screen.dart';
 import 'package:truelap/features/events/tournament_setup_wizard_screen.dart';
 import 'package:truelap/features/fixtures/heat_generator.dart';
@@ -43,8 +45,11 @@ import 'package:truelap/features/organization/members_and_access_screen.dart';
 import 'package:truelap/features/organization/organization_qr_dialog.dart';
 import 'package:truelap/features/photo_finish/finish_line_workspace_screen.dart';
 import 'package:truelap/features/race_control/my_responsibilities_screen.dart';
+import 'package:truelap/features/race_control/race_conducting_dashboard.dart';
 import 'package:truelap/features/race_control/race_officials_screen.dart';
+import 'package:truelap/features/race_control/result_review_screen.dart';
 import 'package:truelap/features/race_control/unified_race_control_views.dart';
+import 'package:truelap/features/reports/winner_announcement_screen.dart';
 import 'package:truelap/features/scoreboard/scoreboard_tv_screen.dart';
 import 'package:truelap/features/starter/starter_screen.dart';
 import 'package:truelap/features/timing/timing_engine.dart';
@@ -453,6 +458,12 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
     // Restore any existing persisted tournament/context state and fetch orgs concurrently; DO NOT auto-upload mock fixtures to cloud
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final docsDir = await getApplicationDocumentsDirectory();
+        _tournamentController.setStorageDirectory(docsDir);
+      } catch (_) {
+        // Safe fallback in widget tests where path_provider isn't registered
+      }
       final currentUid = _authService.currentUser?.uid;
       _contextManager.restoreActiveContext(userId: currentUid ?? 'user_director_01');
       await Future.wait<dynamic>([
@@ -1210,6 +1221,15 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
     Future<void> applyRemoteTournaments(List<Tournament> remoteList) async {
       if (!mounted || epoch != _contextManager.contextRequestEpoch) return;
+      // Only prune local cache when Firestore returned real records; never wipe
+      // local tournaments when offline, unauthenticated, or before rules are deployed.
+      if (remoteList.isNotEmpty) {
+        await _tournamentController.pruneOrgTournaments(
+          orgId,
+          remoteList.map((t) => t.id).toSet(),
+        );
+      }
+      if (!mounted || epoch != _contextManager.contextRequestEpoch) return;
       final accessible = remoteList.where((t) {
         if (t.isDeleted) return false;
         if (_hierarchicalRbac.getOrgMember(orgId, currentUid) != null) {
@@ -1227,6 +1247,7 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
 
       if (accessible.isEmpty) {
         if (mounted) {
+          _syncFromTournamentController();
           setState(() {
             _selectedTabIndex = 0;
             _drawerDestination = TrueLapNavDestination.tournamentDashboard;
@@ -1455,9 +1476,13 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Add Event / Race to ${t.name}'),
-          content: SizedBox(
-            width: 400,
+          title: Text(
+            'Add Event / Race to ${t.name}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1472,8 +1497,16 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                       border: OutlineInputBorder(),
                     ),
                     items: [
-                      ...t.categories.map((c) => DropdownMenuItem(value: c.name, child: Text(c.name))),
-                      const DropdownMenuItem(value: '__new__', child: Text('+ Create New Category')),
+                      ...t.categories.map(
+                        (c) => DropdownMenuItem(
+                          value: c.name,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                      const DropdownMenuItem(
+                        value: '__new__',
+                        child: Text('+ Create New Category', overflow: TextOverflow.ellipsis),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => selectedCat = val);
@@ -1500,40 +1533,64 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                       hintText: 'e.g. 200m Sprint, 400m Hurdles',
                       border: const OutlineInputBorder(),
                       errorText: errorText,
+                      errorMaxLines: 2,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const Key('field_post_wizard_event_distance'),
-                          controller: distCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Distance (m)',
-                            border: OutlineInputBorder(),
-                          ),
+                  Builder(
+                    builder: (context) {
+                      final isCompactDialog = MediaQuery.sizeOf(context).width < 420;
+                      final distanceField = TextField(
+                        key: const Key('field_post_wizard_event_distance'),
+                        controller: distCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Distance (m)',
+                          border: OutlineInputBorder(),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<RoundType>(
-                          initialValue: roundType,
-                          decoration: const InputDecoration(
-                            labelText: 'Format',
-                            border: OutlineInputBorder(),
+                      );
+                      final formatField = DropdownButtonFormField<RoundType>(
+                        isExpanded: true,
+                        initialValue: roundType,
+                        decoration: const InputDecoration(
+                          labelText: 'Format',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: RoundType.finalRound,
+                            child: Text('Direct Final', overflow: TextOverflow.ellipsis),
                           ),
-                          items: const [
-                            DropdownMenuItem(value: RoundType.finalRound, child: Text('Direct Final')),
-                            DropdownMenuItem(value: RoundType.preliminary, child: Text('Heats / Preliminary')),
+                          DropdownMenuItem(
+                            value: RoundType.preliminary,
+                            child: Text('Heats / Preliminary', overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) setDialogState(() => roundType = val);
+                        },
+                      );
+
+                      if (isCompactDialog) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            distanceField,
+                            const SizedBox(height: 10),
+                            formatField,
                           ],
-                          onChanged: (val) {
-                            if (val != null) setDialogState(() => roundType = val);
-                          },
-                        ),
-                      ),
-                    ],
+                        );
+                      }
+
+                      return Row(
+                        children: [
+                          Expanded(flex: 2, child: distanceField),
+                          const SizedBox(width: 10),
+                          Expanded(flex: 3, child: formatField),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -1670,6 +1727,35 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     }
   }
 
+  Future<void> _openTournamentManagementHub({Tournament? tournament}) async {
+    final target = tournament ?? _tournamentController.activeTournament;
+    if (target == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TournamentManagementHubScreen(
+          controller: _tournamentController,
+          tournament: target,
+          firestoreService: _firestoreService,
+          actorUserId: _authService.currentUser?.uid ?? 'user_director_01',
+          actorName: _currentOperatorName ?? 'Tournament Organizer',
+          onOpenRaceControl: () {
+            Navigator.of(context).pop();
+            if (mounted) {
+              setState(() {
+                _showTournamentLobby = false;
+                _selectedTabIndex = 1;
+              });
+            }
+          },
+          onTournamentUpdated: (updated) async {
+            _syncFromTournamentController();
+            await _firestoreService.saveTournament(updated);
+          },
+        ),
+      ),
+    );
+  }
+
   void _confirmSignOut(BuildContext context) {
     showDialog(
       context: context,
@@ -1716,6 +1802,93 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
     );
   }
 
+  void _openRaceConductingDashboard() {
+    final t = _tournamentController.activeTournament;
+    if (t == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Create or select a Meet first.')),
+      );
+      return;
+    }
+    final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text('Conduct Race — ${t.name}')),
+          body: RaceConductingDashboard(
+            controller: _tournamentController,
+            tournament: t,
+            registeredDevices: _registeredDevices,
+            actorUserId: currentUid,
+            actorName: _currentOperatorName ?? 'Race Official',
+            onOpenStarter: _openStarterConsole,
+            onOpenPhotoFinish: _openPhotoFinish,
+            onOpenReviewQueue: _openResultReviewScreen,
+            onOpenWinnerAnnouncement: _openWinnerAnnouncementDashboard,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openResultReviewScreen() {
+    final t = _tournamentController.activeTournament;
+    if (t == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Create or select a Meet first.')),
+      );
+      return;
+    }
+    final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+    final role = _rbacService.resolveEffectiveRole(t.id, currentUid);
+    final canApprove = role == TournamentRole.owner ||
+        role == TournamentRole.chiefJudge ||
+        role == TournamentRole.administrator;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text('Reviewer Queue — ${t.name}')),
+          body: ResultReviewScreen(
+            controller: _tournamentController,
+            tournament: t,
+            reviewerId: currentUid,
+            reviewerName: _currentOperatorName ?? 'Chief Judge',
+            canApprove: canApprove,
+            onApproved: (_) => _syncFromTournamentController(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openWinnerAnnouncementDashboard() {
+    final t = _tournamentController.activeTournament;
+    if (t == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Create or select a Meet first.')),
+      );
+      return;
+    }
+    final currentUid = _authService.currentUser?.uid ?? 'user_director_01';
+    final role = _rbacService.resolveEffectiveRole(t.id, currentUid);
+    final canPublish = role == TournamentRole.owner || role == TournamentRole.administrator;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text('Results & Winners — ${t.name}')),
+          body: WinnerAnnouncementDashboard(
+            controller: _tournamentController,
+            tournament: t,
+            actorUserId: currentUid,
+            actorName: _currentOperatorName ?? 'Meet Organizer',
+            canPublish: canPublish,
+            onOpenScoreboard: (_) => _openScoreboard(),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openStarterConsole() {
     final effectiveEventId = _currentEvent.id.isNotEmpty ? _currentEvent.id : 'evt_default_session';
     Navigator.of(context).push(
@@ -1723,6 +1896,34 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
         builder: (_) => StarterScreen(
           race: _currentRace,
           heat: _currentHeat,
+          availableRaces: _races,
+          availableHeats: _raceHeats.values.toList(),
+          raceStream: _firestoreService.streamRaces(effectiveEventId),
+          onRaceHeatSelected: (race, heat) async {
+            if (mounted) {
+              setState(() {
+                _currentRace = race;
+                _currentHeat = heat;
+                final idx = _races.indexWhere((r) => r.id == race.id);
+                if (idx != -1) {
+                  _races[idx] = race;
+                }
+              });
+            }
+            try {
+              await _firestoreService.saveRace(race);
+            } catch (_) {}
+            try {
+              await _firestoreService.broadcastEventActiveRace(
+                eventId: effectiveEventId,
+                raceId: race.id,
+                heatId: heat.id,
+                discipline: race.discipline,
+                category: race.category,
+                heatNumber: heat.heatNumber,
+              );
+            } catch (_) {}
+          },
           finishCameraPresenceStream: _firestoreService.streamFinishCameraPresence(effectiveEventId),
           registeredDevicesStream: _deviceRegistrationService.streamRegistrations(effectiveEventId),
           firestoreDeviceSessionsStream: _firestoreService.streamDeviceSessions(effectiveEventId),
@@ -2042,6 +2243,17 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
           observationStream: _firestoreService.streamObservations(_currentRace.id, _currentHeat.id),
           raceStream: _firestoreService.streamRaces(effectiveEventId),
           eventT0SignalStream: _firestoreService.streamEventT0Signal(effectiveEventId),
+          activeRaceSelectionStream: _firestoreService.streamEventActiveRace(effectiveEventId),
+          availableRaces: _races,
+          availableHeats: _raceHeats.values.toList(),
+          onActiveRaceChanged: (race, heat) {
+            if (mounted) {
+              setState(() {
+                _currentRace = race;
+                _currentHeat = heat;
+              });
+            }
+          },
           onPresenceUpdate: ({required bool isOpen, required bool isArmed, required bool isRecording}) async {
             final identity = await DeviceSessionRegistry.instance.getLocalDeviceIdentity();
             final devId = identity.deviceId;
@@ -3522,27 +3734,59 @@ class _TrueLapHomeScreenState extends State<TrueLapHomeScreen> {
                 widget.onThemeModeChanged!(next);
               },
             ),
-          if (_selectedTabIndex == 1)
+          if (_selectedTabIndex == 1) ...[
+            IconButton(
+              key: const Key('btn_open_conduct_dashboard'),
+              icon: const Icon(Icons.sports_score_rounded, color: TrueLapColors.emeraldVerified),
+              tooltip: 'Simplified Race Conducting',
+              onPressed: _openRaceConductingDashboard,
+            ),
+            IconButton(
+              key: const Key('btn_open_review_queue'),
+              icon: const Icon(Icons.fact_check_outlined, color: TrueLapColors.amberWarning),
+              tooltip: 'Chief Judge Review Queue',
+              onPressed: _openResultReviewScreen,
+            ),
             IconButton(
               key: const Key('btn_open_qr_scanner'),
               icon: const Icon(Icons.qr_code_scanner_rounded, color: TrueLapColors.primaryBlue),
               tooltip: 'Join Session (QR / PIN)',
               onPressed: _openQrScanner,
-            )
-          else if (_selectedTabIndex == 0)
+            ),
+          ] else if (_selectedTabIndex == 0) ...[
+            if (_tournamentController.activeTournament != null)
+              IconButton(
+                key: const Key('btn_appbar_manage_tournament'),
+                icon: const Icon(Icons.dashboard_customize_rounded, color: TrueLapColors.primaryBlue),
+                tooltip: 'Manage Tournament Hub',
+                onPressed: () => _openTournamentManagementHub(),
+              ),
             IconButton(
               key: const Key('btn_appbar_new_tournament'),
               icon: const Icon(Icons.add_circle_outline_rounded, color: TrueLapColors.freshGreen),
               tooltip: 'New Tournament',
               onPressed: _openTournamentWizard,
-            )
-          else
+            ),
+          ] else ...[
+            IconButton(
+              key: const Key('btn_open_management_hub'),
+              icon: const Icon(Icons.dashboard_customize_rounded, color: TrueLapColors.primaryBlue),
+              tooltip: 'Manage Tournament Hub',
+              onPressed: () => _openTournamentManagementHub(),
+            ),
+            IconButton(
+              key: const Key('btn_open_winner_announcements'),
+              icon: const Icon(Icons.emoji_events_rounded, color: TrueLapColors.amberWarning),
+              tooltip: 'Meet Progress & Winner Announcements',
+              onPressed: _openWinnerAnnouncementDashboard,
+            ),
             IconButton(
               key: const Key('btn_appbar_scoreboard'),
               icon: const Icon(Icons.tv_rounded, color: TrueLapColors.skyBlue),
               tooltip: 'Open Scoreboard TV',
               onPressed: _openScoreboard,
             ),
+          ],
         ],
       ),
       body: SafeArea(

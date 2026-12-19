@@ -1,5 +1,7 @@
 import 'dart:math';
 import 'package:truelap/core/models/domain_models.dart';
+import 'package:truelap/core/models/meet_workflow_models.dart';
+import 'package:truelap/core/models/tournament_management_models.dart';
 import 'package:truelap/features/fixtures/heat_generator.dart';
 import 'package:truelap/features/fixtures/qualification_engine.dart';
 
@@ -97,6 +99,18 @@ class TournamentEvent {
   final DateTime? scheduledTime;
   final QualificationRule qualificationRule;
   final SeedingMode seedingMode;
+  final bool isFieldEvent;
+  final bool isRelay;
+  final bool laneBased;
+  final bool staggeredStart;
+  final int? maxParticipants;
+  final int defaultAttempts;
+  final String genderEligibility; // 'Male' | 'Female' | 'Open'
+  final String? ageCategoryId;
+  final String? facilityName;
+  final int? maxAthletesPerHeat;
+  final EventStatus eventStatus;
+  final String measurementMode; // 'time' | 'distance' | 'height'
 
   const TournamentEvent({
     required this.id,
@@ -110,6 +124,18 @@ class TournamentEvent {
     this.scheduledTime,
     this.qualificationRule = const QualificationRule(),
     this.seedingMode = SeedingMode.serpentine,
+    this.isFieldEvent = false,
+    this.isRelay = false,
+    this.laneBased = true,
+    this.staggeredStart = false,
+    this.maxParticipants,
+    this.defaultAttempts = 3,
+    this.genderEligibility = 'Open',
+    this.ageCategoryId,
+    this.facilityName,
+    this.maxAthletesPerHeat,
+    this.eventStatus = EventStatus.openForRegistration,
+    this.measurementMode = 'time',
   });
 
   TournamentEvent copyWith({
@@ -117,6 +143,18 @@ class TournamentEvent {
     DateTime? scheduledTime,
     QualificationRule? qualificationRule,
     SeedingMode? seedingMode,
+    bool? isFieldEvent,
+    bool? isRelay,
+    bool? laneBased,
+    bool? staggeredStart,
+    int? maxParticipants,
+    int? defaultAttempts,
+    String? genderEligibility,
+    String? ageCategoryId,
+    String? facilityName,
+    int? maxAthletesPerHeat,
+    EventStatus? eventStatus,
+    String? measurementMode,
   }) {
     return TournamentEvent(
       id: id,
@@ -130,6 +168,18 @@ class TournamentEvent {
       scheduledTime: scheduledTime ?? this.scheduledTime,
       qualificationRule: qualificationRule ?? this.qualificationRule,
       seedingMode: seedingMode ?? this.seedingMode,
+      isFieldEvent: isFieldEvent ?? this.isFieldEvent,
+      isRelay: isRelay ?? this.isRelay,
+      laneBased: laneBased ?? this.laneBased,
+      staggeredStart: staggeredStart ?? this.staggeredStart,
+      maxParticipants: maxParticipants ?? this.maxParticipants,
+      defaultAttempts: defaultAttempts ?? this.defaultAttempts,
+      genderEligibility: genderEligibility ?? this.genderEligibility,
+      ageCategoryId: ageCategoryId ?? this.ageCategoryId,
+      facilityName: facilityName ?? this.facilityName,
+      maxAthletesPerHeat: maxAthletesPerHeat ?? this.maxAthletesPerHeat,
+      eventStatus: eventStatus ?? this.eventStatus,
+      measurementMode: measurementMode ?? this.measurementMode,
     );
   }
 
@@ -158,6 +208,18 @@ class TournamentEvent {
         'scheduledTime': scheduledTime?.toIso8601String(),
         'qualificationRule': qualificationRule.toJson(),
         'seedingMode': seedingMode.name,
+        'isFieldEvent': isFieldEvent,
+        'isRelay': isRelay,
+        'laneBased': laneBased,
+        'staggeredStart': staggeredStart,
+        if (maxParticipants != null) 'maxParticipants': maxParticipants,
+        'defaultAttempts': defaultAttempts,
+        'genderEligibility': genderEligibility,
+        if (ageCategoryId != null) 'ageCategoryId': ageCategoryId,
+        if (facilityName != null) 'facilityName': facilityName,
+        if (maxAthletesPerHeat != null) 'maxAthletesPerHeat': maxAthletesPerHeat,
+        'eventStatus': eventStatus.name,
+        'measurementMode': measurementMode,
       };
 
   factory TournamentEvent.fromJson(Map<String, dynamic> json) => TournamentEvent(
@@ -177,6 +239,19 @@ class TournamentEvent {
             ? QualificationRule.fromJson(json['qualificationRule'] as Map<String, dynamic>)
             : const QualificationRule(),
         seedingMode: SeedingMode.values.byName(json['seedingMode'] as String? ?? 'serpentine'),
+        isFieldEvent: json['isFieldEvent'] as bool? ?? (json['sportType'] == 'FIELD'),
+        isRelay: json['isRelay'] as bool? ?? (json['sportType'] == 'RELAY'),
+        laneBased: json['laneBased'] as bool? ?? (json['sportType'] != 'FIELD'),
+        staggeredStart: json['staggeredStart'] as bool? ?? false,
+        maxParticipants: (json['maxParticipants'] as num?)?.toInt(),
+        defaultAttempts: (json['defaultAttempts'] as num?)?.toInt() ?? 3,
+        genderEligibility: json['genderEligibility'] as String? ?? 'Open',
+        ageCategoryId: json['ageCategoryId'] as String?,
+        facilityName: json['facilityName'] as String?,
+        maxAthletesPerHeat: (json['maxAthletesPerHeat'] as num?)?.toInt(),
+        eventStatus: EventStatus.fromString(json['eventStatus'] as String?),
+        measurementMode: json['measurementMode'] as String? ??
+            ((json['isFieldEvent'] as bool? ?? (json['sportType'] == 'FIELD')) ? 'distance' : 'time'),
       );
 }
 
@@ -200,6 +275,23 @@ class Tournament {
   final DateTime? closedAt;
   final String visibility; // 'organization' | 'private'
   final String status; // 'active' | 'upcoming' | 'live' | 'completed' | 'archived' | 'deleted'
+  final String description;
+  final String competitionType;
+  final String organizerName;
+  final MeetTrackConfig trackConfig;
+  final Map<String, ResultReviewRecord> reviewRecords; // keyed by heatId
+  final Map<String, WinnerAnnouncement> announcements; // keyed by heatId
+  final DateTime? ageReferenceDate;
+  final List<AgeCategoryRule> ageCategories;
+  final MedalRankingMode medalRankingMode;
+  final TieHandlingRule tieHandlingRule;
+  final List<TournamentTeam> teams;
+  final List<EventRegistration> eventRegistrations;
+  final List<QualificationRecord> qualificationRecords;
+  final List<MedalAward> medalAwards;
+  final List<ResultRevision> resultRevisions;
+  final List<MedalTallyChangeEntry> medalTallyHistory;
+  final List<TournamentAuditLog> auditLogs;
 
   static final Random _secureRandom = Random.secure();
   static const String _idAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -240,7 +332,31 @@ class Tournament {
     this.closedAt,
     this.visibility = 'organization',
     this.status = 'active',
+    this.description = '',
+    this.competitionType = 'School Meet',
+    this.organizerName = '',
+    this.trackConfig = const MeetTrackConfig(),
+    this.reviewRecords = const {},
+    this.announcements = const {},
+    this.ageReferenceDate,
+    this.ageCategories = const [],
+    this.medalRankingMode = MedalRankingMode.goldThenSilverThenBronze,
+    this.tieHandlingRule = TieHandlingRule.standardCompetition,
+    this.teams = const [],
+    this.eventRegistrations = const [],
+    this.qualificationRecords = const [],
+    this.medalAwards = const [],
+    this.resultRevisions = const [],
+    this.medalTallyHistory = const [],
+    this.auditLogs = const [],
   });
+
+  /// Reference date used to calculate athlete age from DOB (defaults to tournament startDate).
+  DateTime get effectiveAgeReferenceDate => ageReferenceDate ?? startDate;
+
+  /// Active age category rules (falls back to standard athletics defaults when none configured).
+  List<AgeCategoryRule> get effectiveAgeCategories =>
+      ageCategories.isNotEmpty ? ageCategories : AgeCategoryRule.defaultRules();
 
   bool get isPrivate => visibility == 'private';
   bool get isDeleted => status.toUpperCase() == 'DELETED';
@@ -276,6 +392,23 @@ class Tournament {
     bool clearClosedAt = false,
     String? visibility,
     String? status,
+    String? description,
+    String? competitionType,
+    String? organizerName,
+    MeetTrackConfig? trackConfig,
+    Map<String, ResultReviewRecord>? reviewRecords,
+    Map<String, WinnerAnnouncement>? announcements,
+    DateTime? ageReferenceDate,
+    List<AgeCategoryRule>? ageCategories,
+    MedalRankingMode? medalRankingMode,
+    TieHandlingRule? tieHandlingRule,
+    List<TournamentTeam>? teams,
+    List<EventRegistration>? eventRegistrations,
+    List<QualificationRecord>? qualificationRecords,
+    List<MedalAward>? medalAwards,
+    List<ResultRevision>? resultRevisions,
+    List<MedalTallyChangeEntry>? medalTallyHistory,
+    List<TournamentAuditLog>? auditLogs,
   }) {
     return Tournament(
       id: id,
@@ -296,6 +429,23 @@ class Tournament {
       closedAt: clearClosedAt ? null : (closedAt ?? this.closedAt),
       visibility: visibility ?? this.visibility,
       status: status ?? ((isClosed ?? this.isClosed) ? 'archived' : this.status),
+      description: description ?? this.description,
+      competitionType: competitionType ?? this.competitionType,
+      organizerName: organizerName ?? this.organizerName,
+      trackConfig: trackConfig ?? this.trackConfig,
+      reviewRecords: reviewRecords ?? this.reviewRecords,
+      announcements: announcements ?? this.announcements,
+      ageReferenceDate: ageReferenceDate ?? this.ageReferenceDate,
+      ageCategories: ageCategories ?? this.ageCategories,
+      medalRankingMode: medalRankingMode ?? this.medalRankingMode,
+      tieHandlingRule: tieHandlingRule ?? this.tieHandlingRule,
+      teams: teams ?? this.teams,
+      eventRegistrations: eventRegistrations ?? this.eventRegistrations,
+      qualificationRecords: qualificationRecords ?? this.qualificationRecords,
+      medalAwards: medalAwards ?? this.medalAwards,
+      resultRevisions: resultRevisions ?? this.resultRevisions,
+      medalTallyHistory: medalTallyHistory ?? this.medalTallyHistory,
+      auditLogs: auditLogs ?? this.auditLogs,
     );
   }
 
@@ -318,6 +468,27 @@ class Tournament {
         if (closedAt != null) 'closedAt': closedAt!.toIso8601String(),
         'visibility': visibility,
         'status': isClosed ? 'archived' : status,
+        'description': description,
+        'competitionType': competitionType,
+        'organizerName': organizerName,
+        'trackConfig': trackConfig.toJson(),
+        'reviewRecords': reviewRecords.map((k, v) => MapEntry(k, v.toJson())),
+        'announcements': announcements.map((k, v) => MapEntry(k, v.toJson())),
+        if (ageReferenceDate != null) 'ageReferenceDate': ageReferenceDate!.toIso8601String(),
+        if (ageCategories.isNotEmpty) 'ageCategories': ageCategories.map((c) => c.toJson()).toList(),
+        'medalRankingMode': medalRankingMode.name,
+        'tieHandlingRule': tieHandlingRule.name,
+        if (teams.isNotEmpty) 'teams': teams.map((t) => t.toJson()).toList(),
+        if (eventRegistrations.isNotEmpty)
+          'eventRegistrations': eventRegistrations.map((r) => r.toJson()).toList(),
+        if (qualificationRecords.isNotEmpty)
+          'qualificationRecords': qualificationRecords.map((q) => q.toJson()).toList(),
+        if (medalAwards.isNotEmpty) 'medalAwards': medalAwards.map((m) => m.toJson()).toList(),
+        if (resultRevisions.isNotEmpty)
+          'resultRevisions': resultRevisions.map((r) => r.toJson()).toList(),
+        if (medalTallyHistory.isNotEmpty)
+          'medalTallyHistory': medalTallyHistory.map((h) => h.toJson()).toList(),
+        if (auditLogs.isNotEmpty) 'auditLogs': auditLogs.map((a) => a.toJson()).toList(),
       };
 
   static DateTime _parseDateTime(dynamic value, {DateTime? fallback}) {
@@ -381,6 +552,55 @@ class Tournament {
               (k, v) => MapEntry(int.parse(k), (v as num).toInt()),
             ) ??
             const {1: 10, 2: 7, 3: 5, 4: 3, 5: 1},
+        description: json['description'] as String? ?? '',
+        competitionType: json['competitionType'] as String? ?? 'School Meet',
+        organizerName: json['organizerName'] as String? ?? '',
+        trackConfig: json['trackConfig'] != null
+            ? MeetTrackConfig.fromJson(json['trackConfig'] as Map<String, dynamic>)
+            : MeetTrackConfig(laneCount: (json['laneCount'] as num?)?.toInt() ?? 8),
+        reviewRecords: (json['reviewRecords'] as Map<String, dynamic>?)?.map(
+              (k, v) => MapEntry(k, ResultReviewRecord.fromJson(v as Map<String, dynamic>)),
+            ) ??
+            const {},
+        announcements: (json['announcements'] as Map<String, dynamic>?)?.map(
+              (k, v) => MapEntry(k, WinnerAnnouncement.fromJson(v as Map<String, dynamic>)),
+            ) ??
+            const {},
+        ageReferenceDate: _parseOptionalDateTime(json['ageReferenceDate']),
+        ageCategories: (json['ageCategories'] as List<dynamic>?)
+                ?.map((c) => AgeCategoryRule.fromJson(c as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        medalRankingMode: MedalRankingMode.fromString(json['medalRankingMode'] as String?),
+        tieHandlingRule: TieHandlingRule.fromString(json['tieHandlingRule'] as String?),
+        teams: (json['teams'] as List<dynamic>?)
+                ?.map((t) => TournamentTeam.fromJson(t as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        eventRegistrations: (json['eventRegistrations'] as List<dynamic>?)
+                ?.map((r) => EventRegistration.fromJson(r as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        qualificationRecords: (json['qualificationRecords'] as List<dynamic>?)
+                ?.map((q) => QualificationRecord.fromJson(q as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        medalAwards: (json['medalAwards'] as List<dynamic>?)
+                ?.map((m) => MedalAward.fromJson(m as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        resultRevisions: (json['resultRevisions'] as List<dynamic>?)
+                ?.map((r) => ResultRevision.fromJson(r as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        medalTallyHistory: (json['medalTallyHistory'] as List<dynamic>?)
+                ?.map((h) => MedalTallyChangeEntry.fromJson(h as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        auditLogs: (json['auditLogs'] as List<dynamic>?)
+                ?.map((a) => TournamentAuditLog.fromJson(a as Map<String, dynamic>))
+                .toList() ??
+            const [],
       );
 }
 

@@ -138,7 +138,7 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
         top: false,
         child: Stepper(
         currentStep: _currentStep,
-        type: StepperType.horizontal,
+        type: MediaQuery.sizeOf(context).width < 600 ? StepperType.vertical : StepperType.horizontal,
         onStepContinue: () {
           if (_currentStep == 3) {
             _generateAllHeats();
@@ -178,9 +178,12 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
         ),
         const SizedBox(height: 16),
         DropdownButtonFormField<String>(
+          isExpanded: true,
           initialValue: _eventType,
           decoration: const InputDecoration(labelText: 'Event Type', border: OutlineInputBorder()),
-          items: _eventTypes.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+          items: _eventTypes
+              .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
+              .toList(),
           onChanged: (val) {
             if (val != null) setState(() => _eventType = val);
           },
@@ -209,7 +212,9 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
               child: DropdownButtonFormField<int>(
                 initialValue: _laneCount,
                 decoration: const InputDecoration(labelText: 'Track Lanes', border: OutlineInputBorder()),
-                items: [4, 6, 8, 9, 10].map((c) => DropdownMenuItem(value: c, child: Text('$c Lanes'))).toList(),
+                items: List.generate(9, (i) => i + 2)
+                    .map((c) => DropdownMenuItem(value: c, child: Text('$c Lanes')))
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) {
                     setState(() {
@@ -299,7 +304,14 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Configured Categories & Races', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Expanded(
+              child: Text(
+                'Configured Categories & Races',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
             ElevatedButton.icon(
               icon: const Icon(Icons.add, size: 18),
               label: const Text('Add Race'),
@@ -377,7 +389,14 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(entry.key, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: TrueLapColors.cyanAccent)),
+                    Expanded(
+                      child: Text(
+                        entry.key,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: TrueLapColors.cyanAccent),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
@@ -452,7 +471,13 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
                               children: [
                                 Text('Lane ${l.laneNumber}:', style: const TextStyle(color: TrueLapColors.textMuted)),
                                 const SizedBox(width: 8),
-                                Text('#${l.bibNumber} ${l.participantName} (${l.teamName})', style: const TextStyle(fontWeight: FontWeight.w500)),
+                                Expanded(
+                                  child: Text(
+                                    '#${l.bibNumber} ${l.participantName} (${l.teamName})',
+                                    style: const TextStyle(fontWeight: FontWeight.w500),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ),
                           );
@@ -483,9 +508,12 @@ class _EventSetupWizardScreenState extends State<EventSetupWizardScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: selectedCat,
               decoration: const InputDecoration(labelText: 'Category'),
-              items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              items: _categories
+                  .map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis)))
+                  .toList(),
               onChanged: (val) {
                 if (val != null) selectedCat = val;
               },

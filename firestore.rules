@@ -55,8 +55,12 @@ service cloud.firestore {
     //   - visibility: string (optional, enum: organization | private)
     //   - isClosed: bool (optional)
     //   - closedAt: timestamp or ISO string (optional)
-    //   - Optional bounded fields: id, venue, laneCount, startDate, endDate, sessionPin,
-    //     categories, events, participants, heatResults, scoringRules, status, createdAt, updatedAt
+    //   - Optional bounded fields: id, venue, description (<= 2000), competitionType (<= 100),
+    //     organizerName (<= 200), laneCount, startDate, endDate, sessionPin, categories,
+    //     events, participants, heatResults, scoringRules, trackConfig, reviewRecords,
+    //     announcements, ageReferenceDate, ageCategories, medalRankingMode, tieHandlingRule,
+    //     teams, eventRegistrations, qualificationRecords, medalAwards, resultRevisions,
+    //     medalTallyHistory, auditLogs, status, createdAt, updatedAt
     //
     // Subcollection: tournaments/{tournamentId}/members/{userId}
     //   - tournamentId: string (required, immutable, == tournamentId)
@@ -64,6 +68,21 @@ service cloud.firestore {
     //   - role: string (required, enum: owner | admin | administrator | manager | raceManager |
     //       coordinator | displayOperator | starterOperator | finishLineOperator | chiefJudge | viewer)
     //   - membershipStatus / status: string (enum: active | suspended | removed)
+    //
+    // Subcollection: tournaments/{tournamentId}/participants/{participantId}
+    //   - id: string (required, immutable, == participantId, 1..128 chars)
+    //   - name: string (required, 1..200 chars)
+    //   - Optional bounded fields: eventId, organizationId, athleteId, gender, dob, teamName,
+    //     teamColorHex, bibNumber, status, qrPayload, seedTimeSeconds, category, contactPhone,
+    //     contactEmail, nominationSource, registrationStatus
+    //
+    // Subcollection: tournaments/{tournamentId}/event_registrations/{regId}
+    //   - id: string (required, immutable, == regId, 1..400 chars)
+    //   - tournamentId: string (required, immutable, == tournamentId, 1..128 chars)
+    //   - eventId: string (required, immutable, 1..128 chars)
+    //   - participantId: string (required, immutable, 1..128 chars)
+    //   - Optional bounded fields: athleteId, participantName, bibNumber, teamName, gender,
+    //     seedMark, nominationSource, status, registeredAt, eligibilityWarnings, registeredBy
     //
     // Collection: race_assignments/{assignmentId}
     // Subcollection: races/{raceId}/assignments/{assignmentId}
@@ -81,6 +100,26 @@ service cloud.firestore {
     //   - id, raceId, heatId, version (>= 1), rankings (list <= 500), refereeUserId,
     //     refereeSignature (non-empty string), signedAt, isPublished (bool)
     //   - Optional: isApproved, approvedBy, approvedAt, tournamentId, organizationId
+    //
+    // Collection: notifications/{notificationId}
+    //   - id: string (required, immutable, == notificationId, 1..256 chars)
+    //   - recipientUserId: string (required, immutable, 1..128 chars)
+    //   - type: string (required, immutable, enum: joinRequestSubmitted | joinRequestReceived |
+    //       joinRequestApproved | joinRequestRejected | general)
+    //   - title: string (required, 1..200 chars)
+    //   - body: string (required, 1..1000 chars)
+    //   - organizationId: string (required, 1..128 chars)
+    //   - organizationName: string (optional, <= 200 chars)
+    //   - requestId: string (optional, <= 128 chars)
+    //   - deepLink: string (optional, <= 512 chars)
+    //   - isRead: bool (required)
+    //   - createdAt: timestamp or ISO string (required, immutable)
+    //   - readAt: timestamp or ISO string (optional)
+    //
+    // Subcollection: users/{userId}/fcmTokens/{tokenHash}
+    //   - token: string (required, 1..4096 chars)
+    //   - platform: string (required, 1..64 chars)
+    //   - updatedAt: timestamp or ISO string (required)
     //
     // Preserved Device & Timing Collections:
     //   - events/{eventId}/device_registrations/{deviceId}
@@ -554,6 +593,25 @@ service cloud.firestore {
         );
     }
 
+    function canReadTournament(tournamentId) {
+      return isPlatformAdmin() ||
+        isTournamentOwner(tournamentId) ||
+        hasActiveTournamentMembership(tournamentId) ||
+        isTournamentOrgOwnerOrAdmin(tournamentId) ||
+        (tournamentExists(tournamentId) &&
+         isTournamentOrgActiveMember(tournamentId) &&
+         (!('visibility' in getTournament(tournamentId)) ||
+          getTournament(tournamentId).visibility != 'private'));
+    }
+
+    // Tournament Owner/Admin/Manager/Coordinator (or Org Owner/Admin) can manage tournament participants & registrations
+    function canManageTournamentOperations(tournamentId) {
+      return isPlatformAdmin() ||
+        isTournamentOwner(tournamentId) ||
+        isTournamentManagerOrCoordinator(tournamentId) ||
+        isTournamentOrgOwnerOrAdmin(tournamentId);
+    }
+
     function isRaceOfficial(raceId, allowedRoles) {
       return isAuthenticated() && (
         (exists(/databases/$(database)/documents/races/$(raceId)/assignments/$(request.auth.uid)) &&
@@ -667,9 +725,14 @@ service cloud.firestore {
 
     function isValidTournament(data, tournamentId) {
       return data.keys().hasOnly([
-          'id', 'orgId', 'ownerId', 'name', 'venue', 'laneCount',
+          'id', 'orgId', 'ownerId', 'name', 'venue', 'description',
+          'competitionType', 'organizerName', 'laneCount',
           'startDate', 'endDate', 'sessionPin', 'categories', 'events',
-          'participants', 'heatResults', 'scoringRules', 'status',
+          'participants', 'heatResults', 'scoringRules', 'trackConfig',
+          'reviewRecords', 'announcements', 'ageReferenceDate', 'ageCategories',
+          'medalRankingMode', 'tieHandlingRule', 'teams', 'eventRegistrations',
+          'qualificationRecords', 'medalAwards', 'resultRevisions',
+          'medalTallyHistory', 'auditLogs', 'status',
           'isClosed', 'closedAt', 'visibility',
           'createdAt', 'updatedAt'
         ]) &&
@@ -679,10 +742,16 @@ service cloud.firestore {
         data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
         isValidOptionalBoundedString(data, 'venue', 200) &&
+        isValidOptionalBoundedString(data, 'description', 2000) &&
+        isValidOptionalBoundedString(data, 'competitionType', 100) &&
+        isValidOptionalBoundedString(data, 'organizerName', 200) &&
         isValidOptionalBoundedString(data, 'sessionPin', 32) &&
         isValidOptionalBoundedString(data, 'status', 32) &&
+        isValidOptionalBoundedString(data, 'medalRankingMode', 64) &&
+        isValidOptionalBoundedString(data, 'tieHandlingRule', 64) &&
         (!('isClosed' in data) || data.isClosed == null || data.isClosed is bool) &&
         isValidOptionalTimestampOrIso(data, 'closedAt') &&
+        isValidOptionalTimestampOrIso(data, 'ageReferenceDate') &&
         (!('visibility' in data) || data.visibility == null ||
           (data.visibility is string && data.visibility in ['organization', 'private'])) &&
         (!('laneCount' in data) || data.laneCount == null ||
@@ -692,10 +761,87 @@ service cloud.firestore {
         isValidOptionalTimestampOrIso(data, 'createdAt') &&
         isValidOptionalTimestampOrIso(data, 'updatedAt') &&
         (!('categories' in data) || (data.categories is list && data.categories.size() <= 100)) &&
+        (!('ageCategories' in data) || data.ageCategories == null ||
+          (data.ageCategories is list && data.ageCategories.size() <= 100)) &&
         (!('events' in data) || (data.events is list && data.events.size() <= 200)) &&
         (!('participants' in data) || (data.participants is list && data.participants.size() <= 2000)) &&
+        (!('teams' in data) || data.teams == null ||
+          (data.teams is list && data.teams.size() <= 500)) &&
+        (!('eventRegistrations' in data) || data.eventRegistrations == null ||
+          (data.eventRegistrations is list && data.eventRegistrations.size() <= 5000)) &&
+        (!('qualificationRecords' in data) || data.qualificationRecords == null ||
+          (data.qualificationRecords is list && data.qualificationRecords.size() <= 2000)) &&
+        (!('medalAwards' in data) || data.medalAwards == null ||
+          (data.medalAwards is list && data.medalAwards.size() <= 2000)) &&
+        (!('resultRevisions' in data) || data.resultRevisions == null ||
+          (data.resultRevisions is list && data.resultRevisions.size() <= 2000)) &&
+        (!('medalTallyHistory' in data) || data.medalTallyHistory == null ||
+          (data.medalTallyHistory is list && data.medalTallyHistory.size() <= 1000)) &&
+        (!('auditLogs' in data) || data.auditLogs == null ||
+          (data.auditLogs is list && data.auditLogs.size() <= 5000)) &&
         (!('heatResults' in data) || data.heatResults is map) &&
-        (!('scoringRules' in data) || data.scoringRules is map);
+        (!('scoringRules' in data) || data.scoringRules is map) &&
+        (!('trackConfig' in data) || data.trackConfig == null || data.trackConfig is map) &&
+        (!('reviewRecords' in data) || data.reviewRecords == null || data.reviewRecords is map) &&
+        (!('announcements' in data) || data.announcements == null || data.announcements is map);
+    }
+
+    function isValidTournamentParticipant(data, participantId) {
+      return data.keys().hasOnly([
+          'id', 'eventId', 'organizationId', 'athleteId', 'name', 'gender',
+          'dob', 'teamName', 'teamColorHex', 'bibNumber', 'status', 'qrPayload',
+          'seedTimeSeconds', 'category', 'contactPhone', 'contactEmail',
+          'nominationSource', 'registrationStatus'
+        ]) &&
+        data.keys().hasAll(['id', 'name']) &&
+        data.id is string && data.id == participantId &&
+        data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'eventId', 128) &&
+        isValidOptionalBoundedString(data, 'organizationId', 128) &&
+        isValidOptionalBoundedString(data, 'athleteId', 128) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        isValidOptionalBoundedString(data, 'gender', 32) &&
+        isValidOptionalBoundedString(data, 'dob', 64) &&
+        isValidOptionalBoundedString(data, 'teamName', 200) &&
+        isValidOptionalBoundedString(data, 'teamColorHex', 16) &&
+        isValidOptionalBoundedString(data, 'bibNumber', 32) &&
+        isValidOptionalBoundedString(data, 'status', 32) &&
+        isValidOptionalBoundedString(data, 'qrPayload', 512) &&
+        (!('seedTimeSeconds' in data) || data.seedTimeSeconds == null ||
+          (data.seedTimeSeconds is number && data.seedTimeSeconds >= 0 && data.seedTimeSeconds <= 86400)) &&
+        isValidOptionalBoundedString(data, 'category', 100) &&
+        isValidOptionalBoundedString(data, 'contactPhone', 64) &&
+        isValidOptionalBoundedString(data, 'contactEmail', 254) &&
+        isValidOptionalBoundedString(data, 'nominationSource', 32) &&
+        isValidOptionalBoundedString(data, 'registrationStatus', 32);
+    }
+
+    function isValidEventRegistration(data, tournamentId, regId) {
+      return data.keys().hasOnly([
+          'id', 'tournamentId', 'eventId', 'participantId', 'athleteId',
+          'participantName', 'bibNumber', 'teamName', 'gender', 'seedMark',
+          'nominationSource', 'status', 'registeredAt', 'eligibilityWarnings',
+          'registeredBy'
+        ]) &&
+        data.keys().hasAll(['id', 'tournamentId', 'eventId', 'participantId']) &&
+        data.id is string && data.id == regId &&
+        data.id.size() > 0 && data.id.size() <= 400 &&
+        data.tournamentId is string && data.tournamentId == tournamentId &&
+        data.tournamentId.size() > 0 && data.tournamentId.size() <= 128 &&
+        data.eventId is string && data.eventId.size() > 0 && data.eventId.size() <= 128 &&
+        data.participantId is string && data.participantId.size() > 0 && data.participantId.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'athleteId', 128) &&
+        isValidOptionalBoundedString(data, 'participantName', 200) &&
+        isValidOptionalBoundedString(data, 'bibNumber', 32) &&
+        isValidOptionalBoundedString(data, 'teamName', 200) &&
+        isValidOptionalBoundedString(data, 'gender', 32) &&
+        (!('seedMark' in data) || data.seedMark == null ||
+          (data.seedMark is number && data.seedMark >= 0 && data.seedMark <= 100000)) &&
+        isValidOptionalBoundedString(data, 'nominationSource', 32) &&
+        isValidOptionalBoundedString(data, 'status', 32) &&
+        isValidOptionalTimestampOrIso(data, 'registeredAt') &&
+        isValidOptionalStringList(data, 'eligibilityWarnings', 50) &&
+        isValidOptionalBoundedString(data, 'registeredBy', 128);
     }
 
     function isValidTournamentMember(data, tournamentId, userId) {
@@ -826,6 +972,51 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Notification & FCM Token Validators
+    // ===============================================================
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasOnly([
+          'id', 'recipientUserId', 'type', 'title', 'body', 'organizationId',
+          'organizationName', 'requestId', 'deepLink', 'isRead', 'createdAt', 'readAt'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'recipientUserId', 'type', 'title', 'body', 'organizationId',
+          'isRead', 'createdAt'
+        ]) &&
+        data.id is string && data.id == notificationId &&
+        data.id.size() > 0 && data.id.size() <= 256 &&
+        data.recipientUserId is string &&
+        data.recipientUserId.size() > 0 && data.recipientUserId.size() <= 128 &&
+        data.type is string &&
+        data.type in [
+          'joinRequestSubmitted',
+          'joinRequestReceived',
+          'joinRequestApproved',
+          'joinRequestRejected',
+          'general'
+        ] &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.body is string && data.body.size() > 0 && data.body.size() <= 1000 &&
+        data.organizationId is string &&
+        data.organizationId.size() > 0 && data.organizationId.size() <= 128 &&
+        isValidOptionalBoundedString(data, 'organizationName', 200) &&
+        isValidOptionalBoundedString(data, 'requestId', 128) &&
+        isValidOptionalBoundedString(data, 'deepLink', 512) &&
+        data.isRead is bool &&
+        (data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64)) &&
+        isValidOptionalTimestampOrIso(data, 'readAt');
+    }
+
+    function isValidFcmToken(data) {
+      return data.keys().hasOnly(['token', 'platform', 'updatedAt']) &&
+        data.keys().hasAll(['token', 'platform', 'updatedAt']) &&
+        data.token is string && data.token.size() > 0 && data.token.size() <= 4096 &&
+        data.platform is string && data.platform.size() > 0 && data.platform.size() <= 64 &&
+        (data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64));
+    }
+
+    // ===============================================================
     // Collection Rules
     // ===============================================================
 
@@ -838,6 +1029,46 @@ service cloud.firestore {
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['platformRole'])) ||
         isPlatformAdmin();
       allow delete: if isPlatformAdmin();
+
+      // FCM Push Device Tokens (strictly owner-scoped)
+      match /fcmTokens/{tokenHash} {
+        allow read: if isUser(userId);
+        allow create: if isUser(userId) &&
+          tokenHash.size() > 0 && tokenHash.size() <= 128 &&
+          isValidFcmToken(request.resource.data);
+        allow update: if isUser(userId) &&
+          isValidFcmToken(request.resource.data);
+        allow delete: if isUser(userId);
+      }
+    }
+
+    // --- NOTIFICATIONS (Recipient-Scoped Read/Update, Type-Scoped Create) ---
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+        resource.data.recipientUserId == request.auth.uid;
+      allow create: if isAuthenticated() &&
+        isValidNotification(request.resource.data, notificationId) &&
+        request.resource.data.isRead == false &&
+        (!('readAt' in request.resource.data) || request.resource.data.readAt == null) &&
+        (
+          (request.resource.data.type == 'joinRequestSubmitted' &&
+           request.resource.data.recipientUserId == request.auth.uid) ||
+          (request.resource.data.type == 'joinRequestReceived' &&
+           orgExists(request.resource.data.organizationId)) ||
+          (request.resource.data.type in ['joinRequestApproved', 'joinRequestRejected'] &&
+           isOrgAdmin(request.resource.data.organizationId)) ||
+          (request.resource.data.type == 'general' &&
+           (request.resource.data.recipientUserId == request.auth.uid ||
+            isOrgAdmin(request.resource.data.organizationId)))
+        );
+      allow update: if isAuthenticated() &&
+        resource.data.recipientUserId == request.auth.uid &&
+        isValidNotification(request.resource.data, notificationId) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.recipientUserId == resource.data.recipientUserId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']);
+      allow delete: if false; // Audit / history retention
     }
 
     // --- ORGANIZATIONS & TENANTS ---
@@ -966,8 +1197,9 @@ service cloud.firestore {
             (isUser(resource.data.userId) &&
              request.resource.data.status == 'cancelled' &&
              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-            // Org Owner or Org Admin can ONLY approve or reject a pending request
+            // Org Owner or Org Admin can ONLY approve or reject a pending request (never their own)
             ((isOrgOwner(orgId) || isOrgAdmin(orgId)) &&
+             request.auth.uid != resource.data.userId &&
              request.resource.data.status in ['approved', 'rejected'] &&
              'reviewedBy' in request.resource.data &&
              request.resource.data.reviewedBy == request.auth.uid &&
@@ -1370,6 +1602,31 @@ service cloud.firestore {
         allow create: if (hasActiveTournamentMembership(tournamentId) || isTournamentOwner(tournamentId) || isTournamentOrgOwnerOrAdmin(tournamentId)) &&
           isValidTournamentAuditLog(request.resource.data, tournamentId, auditId);
         allow update, delete: if false;
+      }
+
+      // Tournament Participants
+      match /participants/{participantId} {
+        allow read: if canReadTournament(tournamentId);
+        allow create: if canManageTournamentOperations(tournamentId) &&
+          isValidTournamentParticipant(request.resource.data, participantId);
+        allow update: if canManageTournamentOperations(tournamentId) &&
+          isValidTournamentParticipant(request.resource.data, participantId) &&
+          request.resource.data.id == resource.data.id;
+        allow delete: if canManageTournamentOperations(tournamentId);
+      }
+
+      // Tournament Event Registrations
+      match /event_registrations/{regId} {
+        allow read: if canReadTournament(tournamentId);
+        allow create: if canManageTournamentOperations(tournamentId) &&
+          isValidEventRegistration(request.resource.data, tournamentId, regId);
+        allow update: if canManageTournamentOperations(tournamentId) &&
+          isValidEventRegistration(request.resource.data, tournamentId, regId) &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.tournamentId == resource.data.tournamentId &&
+          request.resource.data.eventId == resource.data.eventId &&
+          request.resource.data.participantId == resource.data.participantId;
+        allow delete: if canManageTournamentOperations(tournamentId);
       }
     }
   }

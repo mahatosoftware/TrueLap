@@ -8,6 +8,10 @@ import 'package:truelap/features/starter/starter_sound_engine.dart';
 class StarterScreen extends StatefulWidget {
   final Race race;
   final Heat heat;
+  final List<Race>? availableRaces;
+  final List<Heat>? availableHeats;
+  final Stream<List<Race>>? raceStream;
+  final Future<void> Function(Race race, Heat heat)? onRaceHeatSelected;
   final VoidCallback onStartTriggered;
   final VoidCallback onFalseStartAborted;
   final StarterSoundEngine? soundEngine;
@@ -20,6 +24,10 @@ class StarterScreen extends StatefulWidget {
     super.key,
     required this.race,
     required this.heat,
+    this.availableRaces,
+    this.availableHeats,
+    this.raceStream,
+    this.onRaceHeatSelected,
     required this.onStartTriggered,
     required this.onFalseStartAborted,
     this.soundEngine,
@@ -34,6 +42,11 @@ class StarterScreen extends StatefulWidget {
 }
 
 class _StarterScreenState extends State<StarterScreen> {
+  late Race _selectedRace;
+  late Heat _selectedHeat;
+  late List<Race> _races;
+  late List<Heat> _heats;
+  StreamSubscription<List<Race>>? _raceStreamSub;
   int _countdownPhase = 0; // 0 = Idle, 1 = On Your Marks, 2 = Set, 3 = Started
   Timer? _countdownTimer;
   Timer? _cameraRefreshTimer;
@@ -84,6 +97,28 @@ class _StarterScreenState extends State<StarterScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedRace = widget.race;
+    _selectedHeat = widget.heat;
+    _races = List<Race>.from(widget.availableRaces ?? [widget.race]);
+    if (!_races.any((r) => r.id == _selectedRace.id)) {
+      _races.insert(0, _selectedRace);
+    }
+    _heats = List<Heat>.from(widget.availableHeats ?? [widget.heat]);
+    if (!_heats.any((h) => h.id == _selectedHeat.id)) {
+      _heats.insert(0, _selectedHeat);
+    }
+    if (widget.raceStream != null) {
+      _raceStreamSub = widget.raceStream!.listen((races) {
+        if (!mounted || races.isEmpty) return;
+        setState(() {
+          _races = races;
+          final updatedRace = races.where((r) => r.id == _selectedRace.id).firstOrNull;
+          if (updatedRace != null) {
+            _selectedRace = updatedRace;
+          }
+        });
+      });
+    }
     _soundEngine = widget.soundEngine ?? StarterSoundEngine();
     _registeredDeviceIds = Set<String>.from(widget.initialRegisteredDeviceIds ?? const {});
     if (widget.registeredDevicesStream != null) {
@@ -166,8 +201,128 @@ class _StarterScreenState extends State<StarterScreen> {
     widget.onFalseStartAborted();
   }
 
+  Future<void> _showRaceHeatPicker() async {
+    final races = _races.isNotEmpty ? _races : [_selectedRace];
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.flag_rounded, color: TrueLapColors.accentOrange),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Set Active Race & Heat',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    'Selecting a race updates Starter and syncs to Photo Finish.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ),
+                const Divider(height: 16),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: races.length,
+                    itemBuilder: (_, rIdx) {
+                      final race = races[rIdx];
+                      final matchingHeats = _heats.where((h) => h.raceId == race.id).toList();
+                      final heats = matchingHeats.isNotEmpty
+                          ? matchingHeats
+                          : [
+                              Heat(
+                                id: race.activeHeatId ?? 'heat_${race.id}_1',
+                                raceId: race.id,
+                                heatNumber: 1,
+                                lanes: const [],
+                              ),
+                            ];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                            child: Text(
+                              '${race.category} ${race.discipline}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? TrueLapColors.textWhite : TrueLapColors.primaryText,
+                              ),
+                            ),
+                          ),
+                          for (final heat in heats)
+                            ListTile(
+                              key: Key('starter_pick_${race.id}_${heat.id}'),
+                              leading: Icon(
+                                race.id == _selectedRace.id && heat.id == _selectedHeat.id
+                                    ? Icons.check_circle
+                                    : Icons.radio_button_unchecked,
+                                color: race.id == _selectedRace.id && heat.id == _selectedHeat.id
+                                    ? TrueLapColors.emeraldVerified
+                                    : Colors.grey,
+                              ),
+                              title: Text('Heat ${heat.heatNumber} (${heat.status})'),
+                              subtitle: Text('${heat.lanes.length} lanes assigned'),
+                              onTap: () async {
+                                Navigator.of(ctx).pop();
+                                setState(() {
+                                  _selectedRace = race;
+                                  _selectedHeat = heat;
+                                });
+                                await widget.onRaceHeatSelected?.call(race, heat);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Race set: ${race.category} ${race.discipline} — Heat ${heat.heatNumber} (Synced to Photo Finish)',
+                                      ),
+                                      backgroundColor: TrueLapColors.emeraldVerified,
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   void dispose() {
+    _raceStreamSub?.cancel();
     _presenceSub?.cancel();
     _cameraRefreshTimer?.cancel();
     _regSub?.cancel();
@@ -214,7 +369,7 @@ class _StarterScreenState extends State<StarterScreen> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '${widget.race.category} ${widget.race.discipline} — Heat ${widget.heat.heatNumber}',
+                '${_selectedRace.category} ${_selectedRace.discipline} — Heat ${_selectedHeat.heatNumber}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -277,37 +432,99 @@ class _StarterScreenState extends State<StarterScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Lane Verification Strip
+            // Lane Verification Strip + Race Selector
             Container(
               color: isDark ? TrueLapColors.darkSurface : TrueLapColors.pastelOrange,
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: widget.heat.lanes.map((lane) {
-                    return Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isDark ? TrueLapColors.darkCard : TrueLapColors.surface,
-                        borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
-                        border: Border.all(
-                          color: isDark
-                              ? TrueLapColors.cardBorder
-                              : TrueLapColors.accentOrange.withValues(alpha: 0.35),
+              child: Row(
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('starter_set_race_btn'),
+                      borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+                      onTap: _countdownPhase == 0 ? _showRaceHeatPicker : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: _countdownPhase == 0
+                              ? TrueLapColors.accentOrange.withValues(alpha: isDark ? 0.22 : 0.14)
+                              : Colors.grey.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+                          border: Border.all(
+                            color: _countdownPhase == 0
+                                ? TrueLapColors.accentOrange
+                                : Colors.grey.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 16,
+                              color: _countdownPhase == 0 ? TrueLapColors.accentOrange : Colors.grey,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Set Race',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _countdownPhase == 0 ? TrueLapColors.accentOrange : Colors.grey,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Text(
-                        'L${lane.laneNumber}: #${lane.bibNumber} (${lane.teamName})',
-                        style: TextStyle(
-                          color: isDark ? TrueLapColors.textWhite : TrueLapColors.primaryText,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: _selectedHeat.lanes.map((lane) {
+                          return Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: isDark ? TrueLapColors.darkCard : TrueLapColors.surface,
+                              borderRadius: BorderRadius.circular(TrueLapTokens.radiusSm),
+                              border: Border.all(
+                                color: isDark
+                                    ? TrueLapColors.cardBorder
+                                    : TrueLapColors.accentOrange.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'L${lane.laneNumber}: ${lane.participantName.isNotEmpty ? lane.participantName : "Athlete #${lane.bibNumber}"}',
+                                  style: TextStyle(
+                                    color: isDark ? TrueLapColors.textWhite : TrueLapColors.primaryText,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '#${lane.bibNumber}${lane.teamName.isNotEmpty ? " • ${lane.teamName}" : ""}',
+                                  style: TextStyle(
+                                    color: isDark ? TrueLapColors.textMuted : TrueLapColors.secondaryText,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
                       ),
-                    );
-                  }).toList(),
-                ),
+                    ),
+                  ),
+                ],
               ),
             ),
 
